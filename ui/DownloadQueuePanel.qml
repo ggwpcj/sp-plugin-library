@@ -333,7 +333,7 @@ Item {
 
                             AppProgressBar {
                                 requestedWidth: Math.max(40, parent.width - sizeInfo.width - parent.spacing)
-                                minimumWidth: 40
+                                minimumWidth: 0
                                 maximumWidth: requestedWidth
                                 anchors.verticalCenter: parent.verticalCenter
                                 showPercentage: false
@@ -341,6 +341,8 @@ Item {
                                     var t = rowItem.modelData
                                     if (!t) return 0
                                     if (t.status === "completed") return 100
+                                    if (Number(t.progress || 0) > 0)
+                                        return Math.max(0, Math.min(100, Number(t.progress)))
                                     var total = Number(t.totalBytes || 0)
                                     var recv = Number(t.receivedBytes || 0)
                                     if (total > 0)

@@ -785,6 +785,7 @@ PluginWorkspacePage {
             "taskId": "",
             "receivedBytes": 0,
             "totalBytes": Number(entry.sizeBytes || 0),
+            "progress": 0,
             "retries": 0,
             "errorText": "",
             "userPaused": false,
@@ -1500,6 +1501,7 @@ PluginWorkspacePage {
                     "status": "submitting",
                     "receivedBytes": 0,
                     "totalBytes": 0,
+                    "progress": 0,
                     "retries": 0,
                     "errorText": "",
                     "userPaused": false,
@@ -1510,9 +1512,14 @@ PluginWorkspacePage {
             }
             var taskId = ""
             if (response) {
-                taskId = String(response.taskId || response.task_id || response.id || "")
+                var nested = response.result || response.task || ({})
+                taskId = String(response.taskId || response.task_id || response.id
+                                || nested.taskId || nested.task_id || nested.id || "")
             }
             info.taskId = taskId
+            root.spPlugin.log("下载已创建 req=" + String(requestId)
+                              + " ok=" + String(response ? response.ok : "null")
+                              + " taskId=" + taskId)
             if (response && response.ok === false) {
                 if (info.status !== "failed" && info.status !== "completed")
                     root.recordFailure(info.name)
@@ -1545,7 +1552,8 @@ PluginWorkspacePage {
             if (!info) {
                 // 页面刷新或重新解析后队列映射可能丢失；用任务自带的显示名兜底，
                 // 不能静默丢弃，否则用户永远等不到完成提示。
-                var fallbackName = String(task.displayName || task.fileName
+                var fallbackName = String(task.displayName || task.display_name
+                                          || task.fileName || task.file_name
                                           || task.name || "下载任务")
                 info = {
                     "uid": "q-" + (++root.queueSeq),
@@ -1558,6 +1566,7 @@ PluginWorkspacePage {
                     "status": "running",
                     "receivedBytes": 0,
                     "totalBytes": 0,
+                    "progress": 0,
                     "retries": 0,
                     "errorText": "",
                     "userPaused": false,
@@ -1572,11 +1581,23 @@ PluginWorkspacePage {
                                   + " state=" + String(task.state || task.status || ""))
             }
             var state = String(task.state || task.status || "")
-            var bytesReceived = Number(task.receivedBytes || task.completedBytes || task.bytesReceived || 0)
-            var bytesTotal = Number(task.totalBytes || task.total || 0)
-            info.receivedBytes = bytesReceived
+            var bytesReceived = Number(task.receivedBytes || task.received_bytes
+                                       || task.completedBytes || task.completed_bytes
+                                       || task.downloadedBytes || task.downloaded_bytes
+                                       || task.bytesReceived || task.bytes_received || 0)
+            var bytesTotal = Number(task.totalBytes || task.total_bytes
+                                    || task.total || task.fileSize || task.file_size || 0)
+            var rawProgress = (task.progress !== undefined && task.progress !== null)
+                              ? Number(task.progress) : -1
+            if (bytesReceived > 0 || info.receivedBytes === 0)
+                info.receivedBytes = bytesReceived
             if (bytesTotal > 0)
                 info.totalBytes = bytesTotal
+            if (info.totalBytes > 0) {
+                info.progress = Math.max(0, Math.min(100, (info.receivedBytes / info.totalBytes) * 100))
+            } else if (rawProgress >= 0) {
+                info.progress = rawProgress <= 1.0 ? rawProgress * 100 : Math.min(100, rawProgress)
+            }
             var isDone = /done|complete|finish|success/i.test(state)
             var isPaused = /pause|suspend|hold/i.test(state)
             var isFailed = /fail|error|abort|interrupt|timeout/i.test(state)
@@ -1586,10 +1607,11 @@ PluginWorkspacePage {
                     root.updateBanner()
                 return
             }
-            if (isDone || (bytesTotal > 0 && bytesReceived >= bytesTotal)) {
+            if (isDone || (info.totalBytes > 0 && info.receivedBytes >= info.totalBytes)) {
                 info.status = "completed"
-                if (bytesTotal > 0)
-                    info.receivedBytes = Math.max(bytesReceived, bytesTotal)
+                info.progress = 100
+                if (info.totalBytes > 0)
+                    info.receivedBytes = Math.max(info.receivedBytes, info.totalBytes)
                 root.finishedCount++
                 root.queuedCount = Math.max(0, root.queuedCount - 1)
                 root.completedList = root.completedList.concat([String(info.name)])
