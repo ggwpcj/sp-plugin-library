@@ -155,6 +155,20 @@ SAULT : source_files=15（57566B）
 打包前备份: 分支 backup/v1.11-pre-v1.12-20261214
 ```
 
+```
+发布轮次  : v1.13（兼容 snake_case 进度字段并修复队列进度条显示）✅ 2026-12 已完成
+版本      : v1.13（修复 v1.12 实测进度条不动问题）
+包名      : sp-gdrive-downloader-v1.13.pkg
+sha256    : 09d9e4d68ad87186bc4f2d65afddf6c8cc98c400ed8658a5265c530adc8539af ✅
+打包输出  : C:\SPdrive-buildw\pkg-v1.13-r1（新打包器，5项校验全过含plugin-api-capabilities）
+Release ID: 481241774（新建 Release，tag=v1.13）
+新asset ID: 878379999 ✅ HASH_MATCH=True
+SAULT : source_files=15（57950B）
+推送    : 源码 6326369（功能+清单）→ lists.yaml 落库与手册回填
+契约    : 插件API版本保持 1、最低SP版本保持 3.0-beta-1；未引入 API 1 之外的任何能力
+打包前备份: 分支 backup/v1.12-pre-v1.13-20261214
+```
+
 ---
 
 ## 一、SP 在线更新机制与校验契约（部署铁律）
@@ -332,3 +346,4 @@ git add -A; git commit -m "手册回填 vX.Y 发布数字（sha/Release/asset/PR
 - v1.10：左侧 4 分类侧栏布局重构（网盘列表 / 预设管理 / 下载队列 / 独立设置页），将目录存储路径与网络线路设置移入设置页，列表页仅保留「原始层级」「全部解析」两个快捷下拉框——**已发布**（sha f2a48a94，asset 878191668，Release 481195818）
 - v1.11：修复预设与队列面板 `AppGroupBox` 根容器导致的无响应与任务不显示问题、补全预设列表右键菜单、修复「★ 收藏」跳转、修复设置页保存目录提示文字裁切与切页表格露底——**已发布**（sha 01e80287，asset 878242993，Release 481208693）
 - v1.12：修复预设列表关闭重开无法持久化保存的问题（改用 JSON 字符串 `savedLinksJson` 落盘），增强下载链路容错（未勾选仅高亮单文件时直接下载、空请求 ID 失败兜底、点击下载稳定切到队列页）——**已发布**（sha fdca6482，asset 878328726，Release 481229041）
+- v1.13：全面兼容宿主 `downloadStarted` / `downloadProgress` 的 snake_case 与嵌套字段（`received_bytes` / `completed_bytes` / `downloaded_bytes` / `total_bytes` / `progress` / `task_id`），修复队列进度条不动问题——**已发布**（sha 09d9e4d6，asset 878379999，Release 481241774）

@@ -3,6 +3,6 @@
   api_version: 1
   minimum_sp_version: 3.0-beta-1
   package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.13/sp-gdrive-downloader-v1.13.pkg
-  sha256: ""
+  sha256: 09d9e4d68ad87186bc4f2d65afddf6c8cc98c400ed8658a5265c530adc8539af
   author: ggwpcj
   introduction: 谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、常用链接预设与右键菜单；本次 v1.13 修复：全面兼容宿主 `downloadStarted` / `downloadProgress` 的 snake_case 与嵌套字段（`received_bytes` / `completed_bytes` / `downloaded_bytes` / `total_bytes` / `progress` / `task_id`），修复队列进度条不动与状态不更新的问题，并补充下载创建日志。适用 Windows/Linux/Mac。
