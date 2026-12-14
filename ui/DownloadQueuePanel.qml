@@ -3,8 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick 2.15
 import SP.Plugin 1.0
 
-AppGroupBox {
+Item {
     id: panel
+    clip: true
 
     property var tasks: []
     property int maxConcurrent: 3

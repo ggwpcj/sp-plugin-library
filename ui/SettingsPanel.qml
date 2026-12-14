@@ -113,7 +113,7 @@ Flickable {
                         AppTextField {
                             width: Math.max(80, parent.width - chooseDirBtn.width - clearDirBtn.width - parent.spacing * 2)
                             text: panel.saveDirectory
-                            placeholderText: "未选目录：默认保存到 SP 临时目录"
+                            placeholderText: panel.saveDirectory.length === 0 ? "未选目录：默认保存到 SP 临时目录" : ""
                             readOnly: true
                         }
 

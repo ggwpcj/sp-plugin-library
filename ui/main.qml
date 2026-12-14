@@ -1075,11 +1075,12 @@ PluginWorkspacePage {
 
     function bookmarkCurrentLink() {
         var url = String(linkField.text || "").trim()
+        root.activeTab = "presets"
         if (!url) {
-            root.spPlugin.showToast("请先在输入框填写要收藏的链接", "warning", "gdrive-preset-empty")
+            presetPanel.openNewEditor("", "")
+            root.spPlugin.showToast("请填写预设名称和网盘链接", "normal", "gdrive-preset-empty")
             return
         }
-        root.activeTab = "presets"
         for (var i = 0; i < root.savedLinks.length; i++) {
             if (String(root.savedLinks[i].url) === url) {
                 presetPanel.openEditEditor(root.savedLinks[i], false)
@@ -1660,11 +1661,13 @@ PluginWorkspacePage {
             id: contentArea
             width: Math.max(200, parent.width - sidebar.width - 1 - parent.spacing * 2)
             height: parent.height
+            clip: true
 
             // 页面 1：网盘列表
             Column {
                 anchors.fill: parent
                 visible: root.activeTab === "list"
+                clip: true
                 spacing: root.sectionSpacing
 
                 Row {
@@ -1677,7 +1680,7 @@ PluginWorkspacePage {
                         id: linkField
                         width: Math.max(PluginTheme.dp(100), parent.width - bookmarkButton.width
                                                             - parseButton.width - parent.spacing * 2)
-                        placeholderText: "粘贴分享链接（文件或文件夹）"
+                        placeholderText: text.length === 0 ? "粘贴分享链接（文件或文件夹）" : ""
                     }
 
                     AppButton {

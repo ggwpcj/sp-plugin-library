@@ -3,8 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick 2.15
 import SP.Plugin 1.0
 
-AppGroupBox {
+Item {
     id: panel
+    clip: true
 
     property var presets: []
     property string searchQuery: ""
@@ -12,7 +13,6 @@ AppGroupBox {
     property string editingId: "" // 空字符串表示新建
     property var contextPreset: null
 
-    signal closeRequested()
     signal savePresetRequested(string id, string name, string url)
     signal deletePresetRequested(string id)
     signal pinPresetRequested(string id)
@@ -37,7 +37,10 @@ AppGroupBox {
         nameInput.text = String(defaultName || "")
         urlInput.text = String(defaultUrl || "")
         panel.editorVisible = true
-        nameInput.forceActiveFocus()
+        if (String(defaultUrl || "").length > 0)
+            nameInput.forceActiveFocus()
+        else
+            urlInput.forceActiveFocus()
     }
 
     function openEditEditor(preset, focusUrl) {
@@ -53,19 +56,25 @@ AppGroupBox {
     }
 
     function openPresetMenu(preset, anchorItem, x, y) {
-        if (!preset) return
-        panel.contextPreset = preset
-        var actions = [
-            {"text": "填入并解析", "action": "use-parse"},
-            {"text": "仅填入输入框", "action": "fill-only"},
-            {"separator": true},
-            {"text": "重命名", "action": "rename"},
-            {"text": "编辑链接", "action": "edit"},
-            {"text": "置顶该预设", "action": "pin"},
-            {"text": "复制链接", "action": "copy"},
-            {"separator": true},
-            {"text": "删除", "action": "delete"}
-        ]
+        panel.contextPreset = preset || null
+        var actions = []
+        if (preset) {
+            actions = [
+                {"text": "填入并解析", "action": "use-parse"},
+                {"text": "仅填入输入框", "action": "fill-only"},
+                {"separator": true},
+                {"text": "重命名", "action": "rename"},
+                {"text": "编辑链接", "action": "edit"},
+                {"text": "置顶该预设", "action": "pin"},
+                {"text": "复制链接", "action": "copy"},
+                {"separator": true},
+                {"text": "删除", "action": "delete"}
+            ]
+        } else {
+            actions = [
+                {"text": "+ 新建预设", "action": "new-preset"}
+            ]
+        }
         presetMenu.openForActionsAtItem(actions, anchorItem, x, y)
     }
 
@@ -76,6 +85,7 @@ AppGroupBox {
         // 标题栏
         Row {
             width: parent.width
+            height: PluginTheme.controlHeight
             spacing: PluginTheme.dp(6)
 
             Text {
@@ -121,7 +131,7 @@ AppGroupBox {
                     AppTextField {
                         id: nameInput
                         anchors.fill: parent
-                        placeholderText: "输入便于识别的名称（如：项目资料包）"
+                        placeholderText: text.length === 0 ? "输入便于识别的名称（如：项目资料包）" : ""
                     }
                 }
 
@@ -131,7 +141,7 @@ AppGroupBox {
                     AppTextField {
                         id: urlInput
                         anchors.fill: parent
-                        placeholderText: "粘贴谷歌网盘文件或文件夹分享链接"
+                        placeholderText: text.length === 0 ? "粘贴谷歌网盘文件或文件夹分享链接" : ""
                     }
                 }
 
@@ -167,25 +177,40 @@ AppGroupBox {
             id: searchField
             width: parent.width
             visible: panel.presets && panel.presets.length > 0
-            placeholderText: "搜索预设名称或链接…"
+            height: visible ? PluginTheme.controlHeight : 0
+            placeholderText: text.length === 0 ? "搜索预设名称或链接…" : ""
             onTextChanged: panel.searchQuery = text
         }
 
         // 预设列表（占满剩余全部高度）
         Rectangle {
+            id: listFrame
             width: parent.width
             height: Math.max(PluginTheme.dp(80), parent.height - y)
             color: "transparent"
             border.color: PluginTheme.border
             border.width: 1
             radius: PluginTheme.dp(4)
+            clip: true
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onClicked: function(mouse) {
+                    if (mouse.button === Qt.RightButton)
+                        panel.openPresetMenu(null, listFrame, mouse.x, mouse.y)
+                }
+            }
 
             Text {
                 anchors.centerIn: parent
+                width: parent.width - PluginTheme.dp(16)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
                 visible: panel.filteredPresets.length === 0
                 text: (panel.presets && panel.presets.length > 0)
                       ? "没有匹配的预设"
-                      : "暂无保存的预设链接，可点击“+ 新建预设”或输入框旁“★ 收藏”"
+                      : "暂无保存的预设链接，可点击“+ 新建预设”或右键此处新建"
                 color: PluginTheme.mutedText
                 font.family: PluginTheme.fontFamily
                 font.pixelSize: PluginTheme.smallFontSize
@@ -284,6 +309,10 @@ AppGroupBox {
     AppContextMenu {
         id: presetMenu
         onActionTriggered: function(action) {
+            if (action === "new-preset") {
+                panel.openNewEditor("", "")
+                return
+            }
             var p = panel.contextPreset
             if (!p) return
             var pid = String(p.id || "")
