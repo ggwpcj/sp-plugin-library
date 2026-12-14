@@ -9,20 +9,15 @@ AppGroupBox {
     property var tasks: []
     property int maxConcurrent: 3
     property bool globalPaused: false
-    property bool autoOpenQueue: true
-    property bool autoRetry: true
     property string filterMode: "all" // "all" | "active" | "paused" | "completed" | "failed"
     property var contextTask: null
 
-    signal closeRequested()
+    signal openSettingsRequested()
     signal pauseAllRequested()
     signal resumeAllRequested()
     signal retryAllRequested()
     signal clearCompletedRequested()
     signal clearAllRequested()
-    signal maxConcurrentUpdated(int value)
-    signal autoOpenUpdated(bool enabled)
-    signal autoRetryUpdated(bool enabled)
     signal pauseTaskRequested(string uid)
     signal resumeTaskRequested(string uid)
     signal retryTaskRequested(string uid)
@@ -116,7 +111,7 @@ AppGroupBox {
 
     Column {
         id: contentCol
-        width: parent.width
+        anchors.fill: parent
         spacing: PluginTheme.dp(6)
 
         // 顶部标题与全局统计
@@ -125,7 +120,7 @@ AppGroupBox {
             spacing: PluginTheme.dp(8)
 
             Text {
-                width: Math.max(0, parent.width - closeBtn.width - parent.spacing)
+                width: Math.max(0, parent.width - settingsLinkBtn.width - parent.spacing)
                 height: PluginTheme.controlHeight
                 verticalAlignment: Text.AlignVCenter
                 text: {
@@ -151,13 +146,13 @@ AppGroupBox {
             }
 
             AppButton {
-                id: closeBtn
-                text: "收起"
-                onClicked: panel.closeRequested()
+                id: settingsLinkBtn
+                text: "并发上限 " + panel.maxConcurrent + " 个"
+                onClicked: panel.openSettingsRequested()
             }
         }
 
-        // 全局控制按钮 + 并发设置
+        // 全局控制按钮
         Flow {
             width: parent.width
             spacing: PluginTheme.dp(6)
@@ -197,49 +192,6 @@ AppGroupBox {
             }
         }
 
-        // 并发数与行为设置行
-        Flow {
-            width: parent.width
-            spacing: PluginTheme.dp(10)
-
-            Row {
-                spacing: PluginTheme.dp(6)
-                height: PluginTheme.controlHeight
-
-                Text {
-                    height: parent.height
-                    verticalAlignment: Text.AlignVCenter
-                    text: "同时下载数"
-                    color: PluginTheme.mutedText
-                    font.family: PluginTheme.fontFamily
-                    font.pixelSize: PluginTheme.smallFontSize
-                }
-
-                AppSpinBox {
-                    id: concurrentSpin
-                    from: 1
-                    to: 20
-                    value: panel.maxConcurrent
-                    suffixText: "个"
-                    onValueModified: panel.maxConcurrentUpdated(value)
-                }
-            }
-
-            AppCheckBox {
-                height: PluginTheme.controlHeight
-                text: "下载时自动展开队列"
-                checked: panel.autoOpenQueue
-                onToggled: panel.autoOpenUpdated(checked)
-            }
-
-            AppCheckBox {
-                height: PluginTheme.controlHeight
-                text: "失败自动续传"
-                checked: panel.autoRetry
-                onToggled: panel.autoRetryUpdated(checked)
-            }
-        }
-
         // 状态筛选条
         Row {
             width: parent.width
@@ -262,10 +214,10 @@ AppGroupBox {
             }
         }
 
-        // 任务列表
+        // 任务列表（占满剩余全部高度）
         Rectangle {
             width: parent.width
-            height: Math.min(PluginTheme.dp(220), Math.max(PluginTheme.dp(72), queueList.contentHeight + PluginTheme.dp(8)))
+            height: Math.max(PluginTheme.dp(80), parent.height - y)
             color: "transparent"
             border.color: PluginTheme.border
             border.width: 1

@@ -5,7 +5,6 @@ import SP.Plugin 1.0
 
 PluginWorkspacePage {
     id: root
-    toolbarUsesFloatingPlaceholder: true
     toolbarHorizontalInset: 0
 
     property string requestId: ""
@@ -15,7 +14,7 @@ PluginWorkspacePage {
     property int discoveredFolders: 0
     property string saveDirectory: String(root.spPlugin.get("saveDirectory", ""))
     property string route: String(root.spPlugin.get("route", "second"))
-    property string depthMode: "tree"
+    property string depthMode: String(root.spPlugin.get("depthMode", "tree"))
     property string storageMode: String(root.spPlugin.get("storageMode", "original"))
     property var contextRowData: null
     property string totalSizeText: ""
@@ -25,9 +24,8 @@ PluginWorkspacePage {
     property int queueSeq: 0
     property bool globalPaused: false
     property int maxConcurrentDownloads: Math.max(1, Math.min(20, Number(root.spPlugin.get("maxConcurrentDownloads", 3)) || 3))
-    property bool autoOpenQueue: root.spPlugin.get("autoOpenQueue", true) !== false
-    property bool queuePanelVisible: false
-    property bool presetPanelVisible: false
+    property bool autoSwitchToQueue: root.spPlugin.get("autoSwitchToQueue", true) !== false
+    property string activeTab: "list" // "list" | "presets" | "queue" | "settings"
     property var savedLinks: []
     property int queuedCount: 0
     property int finishedCount: 0
@@ -58,8 +56,7 @@ PluginWorkspacePage {
     property int sizeCompleted: 0
     property int sizeTotal: 0
     property int sizeResolved: 0
-    readonly property real actionButtonWidth: Math.max(parseButton.minWidth,
-                                                       selectButton.minWidth)
+    readonly property real actionButtonWidth: parseButton.minWidth
     readonly property int batchRunning: Math.max(0, root.batchTotal
                                                  - root.finishedCount
                                                  - root.failedCount)
@@ -793,8 +790,8 @@ PluginWorkspacePage {
         var added = root.enqueueDownload(entry, false)
         if (added) {
             root.refreshQueueTasks()
-            if (root.autoOpenQueue)
-                root.queuePanelVisible = true
+            if (root.autoSwitchToQueue)
+                root.activeTab = "queue"
             root.scheduleQueue()
         }
     }
@@ -985,9 +982,52 @@ PluginWorkspacePage {
         root.scheduleQueue()
     }
 
-    function setAutoOpenQueue(enabled) {
-        root.autoOpenQueue = Boolean(enabled)
-        root.spPlugin.set("autoOpenQueue", root.autoOpenQueue)
+    function setAutoSwitchToQueue(enabled) {
+        root.autoSwitchToQueue = Boolean(enabled)
+        root.spPlugin.set("autoSwitchToQueue", root.autoSwitchToQueue)
+    }
+
+    function setStorageMode(mode) {
+        var m = (mode === "parent" || mode === "current") ? mode : "original"
+        root.storageMode = m
+        root.spPlugin.set("storageMode", m)
+        if (storageBox)
+            storageBox.currentIndex = (m === "parent") ? 1 : (m === "current") ? 2 : 0
+    }
+
+    function setDepthMode(mode) {
+        var d = (mode === "current") ? "current" : "tree"
+        root.depthMode = d
+        root.spPlugin.set("depthMode", d)
+        if (depthBox)
+            depthBox.currentIndex = (d === "current") ? 1 : 0
+        if (root.pathStack.length > 0 && root.depthMode === "tree" && !root.treeCacheComplete) {
+            var currentPath = root.pathStack.slice()
+            var rootPath = [currentPath[0]]
+            root.loadFolder(root.folderUrl(rootPath[0].id), rootPath, false, true, currentPath)
+        }
+    }
+
+    function setRoute(r) {
+        var val = (r === "direct" || r === "auto") ? r : "second"
+        root.route = val
+        root.spPlugin.set("route", val)
+    }
+
+    function clearDirectory() {
+        root.saveDirectory = ""
+        root.spPlugin.set("saveDirectory", "")
+        root.spPlugin.showToast("已恢复默认保存目录（SP 临时目录）", "normal", "gdrive-dir-reset")
+    }
+
+    function resetDefaultSettings() {
+        root.setMaxConcurrent(3)
+        root.setAutoRetry(true)
+        root.setAutoSwitchToQueue(true)
+        root.setStorageMode("original")
+        root.setDepthMode("tree")
+        root.setRoute("second")
+        root.spPlugin.showToast("已恢复默认设置", "success", "gdrive-settings-reset")
     }
 
     function setAutoRetry(enabled) {
@@ -1039,7 +1079,7 @@ PluginWorkspacePage {
             root.spPlugin.showToast("请先在输入框填写要收藏的链接", "warning", "gdrive-preset-empty")
             return
         }
-        root.presetPanelVisible = true
+        root.activeTab = "presets"
         for (var i = 0; i < root.savedLinks.length; i++) {
             if (String(root.savedLinks[i].url) === url) {
                 presetPanel.openEditEditor(root.savedLinks[i], false)
@@ -1101,6 +1141,7 @@ PluginWorkspacePage {
 
     function usePreset(url, autoParse) {
         linkField.text = String(url || "")
+        root.activeTab = "list"
         if (autoParse)
             root.parseLink()
     }
@@ -1201,8 +1242,8 @@ PluginWorkspacePage {
                 addedCount++
         }
         root.refreshQueueTasks()
-        if (addedCount > 0 && root.autoOpenQueue)
-            root.queuePanelVisible = true
+        if (addedCount > 0 && root.autoSwitchToQueue)
+            root.activeTab = "queue"
         root.scheduleQueue()
         var message = addedCount > 0
             ? ("已加入下载队列 " + addedCount + " 个任务"
@@ -1562,185 +1603,160 @@ PluginWorkspacePage {
         }
     }
 
-    toolbar: Row {
-        id: linkRow
-        width: parent.width
-        height: PluginTheme.controlHeight
-        spacing: root.sectionSpacing
-
-        AppTextField {
-            id: linkField
-            width: Math.max(PluginTheme.dp(100), parent.width - bookmarkButton.width - presetToggleButton.width
-                                                - routeButton.width - depthBox.width - parseButton.width
-                                                - parent.spacing * 5)
-            placeholderText: "粘贴分享链接（文件或文件夹）"
-        }
-
-        AppButton {
-            id: bookmarkButton
-            text: "★ 收藏"
-            onClicked: root.bookmarkCurrentLink()
-        }
-
-        AppButton {
-            id: presetToggleButton
-            text: "预设" + (root.savedLinks.length > 0 ? " (" + root.savedLinks.length + ")" : "")
-            primary: root.presetPanelVisible
-            onClicked: root.presetPanelVisible = !root.presetPanelVisible
-        }
-
-        AppButton {
-            id: routeButton
-            width: Math.min(implicitWidth, Math.max(PluginTheme.dp(85), parent.width * 0.23))
-            enabled: root.requestId.length === 0
-            constrainContentToAvailableWidth: true
-            adaptContentPaddingToWidth: true
-            text: "线路：" + root.routeLabelText()
-            onClicked: routeMenu.openForActionsAtItem(root.routeMenuActions(), routeButton, 0, routeButton.height)
-        }
-
-        AppSelect {
-            id: depthBox
-            width: root.selectFitWidth(depthOptionMetrics, depthBox)
-            height: PluginTheme.controlHeight
-            enabled: root.requestId.length === 0
-            model: ["全部解析", "当前深度"]
-            onActivated: function() {
-                root.depthMode = (currentIndex === 1) ? "current" : "tree"
-                if (root.pathStack.length > 0 && root.depthMode === "tree"
-                        && !root.treeCacheComplete) {
-                    var currentPath = root.pathStack.slice()
-                    var rootPath = [currentPath[0]]
-                    root.loadFolder(root.folderUrl(rootPath[0].id), rootPath,
-                                    false, true, currentPath)
-                }
-            }
-        }
-
-        AppButton {
-            id: parseButton
-            width: root.actionButtonWidth
-            text: root.requestId.length > 0 ? "停止" : "解析"
-            onClicked: {
-                if (root.requestId.length > 0)
-                    root.stopParsing()
-                else
-                    root.parseLink()
-            }
-        }
-    }
-
-    Column {
+    Row {
         anchors.fill: parent
         spacing: root.sectionSpacing
 
-        Row {
-            width: parent.width
-            height: root.treeParsing ? PluginTheme.controlHeight : 0
-            visible: root.treeParsing
-            spacing: root.sectionSpacing
+        // 左侧 4 分类导航栏
+        Column {
+            id: sidebar
+            width: PluginTheme.dp(116)
+            height: parent.height
+            spacing: PluginTheme.dp(6)
 
-            AppProgressBar {
-                requestedWidth: Math.max(0, parent.width - folderProgressLabel.width - parent.spacing)
-                minimumWidth: 0
-                maximumWidth: requestedWidth
-                value: root.treeProgress * 100
-                showPercentage: false
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-                id: folderProgressLabel
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, parent.width * 0.55)
-                text: "已解析 " + root.parsedFolders + " / 已发现 "
-                      + root.discoveredFolders + " 个目录"
-                color: PluginTheme.mutedText
-                font.family: PluginTheme.fontFamily
-                font.pixelSize: PluginTheme.smallFontSize
-                elide: Text.ElideRight
-            }
-        }
-
-        Row {
-            id: pathRow
-            width: parent.width
-            spacing: root.sectionSpacing
-
-            AppFormRow {
-                id: storageRow
-                label: "目录存储"
-                autoLabelWidth: true
-                width: effectiveLabelWidth + rowSpacing
-                       + root.selectFitWidth(storageOptionMetrics, storageBox)
-                AppSelect {
-                    id: storageBox
-                    anchors.fill: parent
-                    model: ["原始层级", "仅使用父级", "当前目录"]
-                    onActivated: function() {
-                        var modes = ["original", "parent", "current"]
-                        root.storageMode = (currentIndex >= 0 && currentIndex < modes.length) ? modes[currentIndex] : "original"
-                        root.spPlugin.set("storageMode", root.storageMode)
-                    }
-                }
-            }
-
-            AppTextField {
-                id: pathField
-                width: parent.width - storageRow.width - selectButton.width - parent.spacing * 2
-                text: root.saveDirectory
-                placeholderText: "未选目录：默认保存到 SP 临时目录"
-                readOnly: true
+            AppButton {
+                width: parent.width
+                text: "网盘列表"
+                primary: root.activeTab === "list"
+                onClicked: root.activeTab = "list"
             }
 
             AppButton {
-                id: selectButton
-                width: root.actionButtonWidth
-                text: "选择"
-                onClicked: root.chooseDirectory()
+                width: parent.width
+                text: "预设管理" + (root.savedLinks.length > 0 ? " (" + root.savedLinks.length + ")" : "")
+                primary: root.activeTab === "presets"
+                onClicked: root.activeTab = "presets"
+            }
+
+            AppButton {
+                width: parent.width
+                text: {
+                    var total = root.queueTasks ? root.queueTasks.length : 0
+                    if (total <= 0)
+                        return "下载队列"
+                    return "下载队列 (" + root.activeDownloadCount() + "/" + total + ")"
+                }
+                primary: root.activeTab === "queue"
+                onClicked: root.activeTab = "queue"
+            }
+
+            AppButton {
+                width: parent.width
+                text: "设置"
+                primary: root.activeTab === "settings"
+                onClicked: root.activeTab = "settings"
             }
         }
 
-        PresetLinksPanel {
-            id: presetPanel
-            width: parent.width
-            visible: root.presetPanelVisible
-            height: visible ? implicitHeight : 0
-            presets: root.savedLinks
-            onCloseRequested: root.presetPanelVisible = false
-            onSavePresetRequested: function(id, name, url) { root.savePreset(id, name, url) }
-            onDeletePresetRequested: function(id) { root.deletePreset(id) }
-            onPinPresetRequested: function(id) { root.pinPreset(id) }
-            onUsePresetRequested: function(url, autoParse) { root.usePreset(url, autoParse) }
-            onCopyTextRequested: function(text, msg) { root.copyText(text, msg) }
+        // 竖向分隔线
+        Rectangle {
+            width: 1
+            height: parent.height
+            color: PluginTheme.border
         }
 
-        DownloadQueuePanel {
-            id: queuePanel
-            width: parent.width
-            visible: root.queuePanelVisible
-            height: visible ? implicitHeight : 0
-            tasks: root.queueTasks
-            maxConcurrent: root.maxConcurrentDownloads
-            globalPaused: root.globalPaused
-            autoOpenQueue: root.autoOpenQueue
-            autoRetry: root.autoRetry
-            onCloseRequested: root.queuePanelVisible = false
-            onPauseAllRequested: root.pauseAllTasks()
-            onResumeAllRequested: root.resumeAllTasks()
-            onRetryAllRequested: root.retryAllFailedTasks()
-            onClearCompletedRequested: root.clearCompletedTasks()
-            onClearAllRequested: root.clearAllTasks()
-            onMaxConcurrentUpdated: function(value) { root.setMaxConcurrent(value) }
-            onAutoOpenUpdated: function(enabled) { root.setAutoOpenQueue(enabled) }
-            onAutoRetryUpdated: function(enabled) { root.setAutoRetry(enabled) }
-            onPauseTaskRequested: function(uid) { root.pauseTask(uid) }
-            onResumeTaskRequested: function(uid) { root.resumeTask(uid) }
-            onRetryTaskRequested: function(uid) { root.retryTask(uid) }
-            onPrioritizeTaskRequested: function(uid) { root.prioritizeTask(uid) }
-            onRemoveTaskRequested: function(uid, removeFile) { root.removeTask(uid, removeFile) }
-            onCopyTextRequested: function(text, msg) { root.copyText(text, msg) }
-        }
+        // 右侧主内容区（每次仅显示当前选中的分类页）
+        Item {
+            id: contentArea
+            width: Math.max(200, parent.width - sidebar.width - 1 - parent.spacing * 2)
+            height: parent.height
+
+            // 页面 1：网盘列表
+            Column {
+                anchors.fill: parent
+                visible: root.activeTab === "list"
+                spacing: root.sectionSpacing
+
+                Row {
+                    id: linkRow
+                    width: parent.width
+                    height: PluginTheme.controlHeight
+                    spacing: root.sectionSpacing
+
+                    AppTextField {
+                        id: linkField
+                        width: Math.max(PluginTheme.dp(100), parent.width - bookmarkButton.width
+                                                            - parseButton.width - parent.spacing * 2)
+                        placeholderText: "粘贴分享链接（文件或文件夹）"
+                    }
+
+                    AppButton {
+                        id: bookmarkButton
+                        text: "★ 收藏"
+                        onClicked: root.bookmarkCurrentLink()
+                    }
+
+                    AppButton {
+                        id: parseButton
+                        width: root.actionButtonWidth
+                        text: root.requestId.length > 0 ? "停止" : "解析"
+                        onClicked: {
+                            if (root.requestId.length > 0)
+                                root.stopParsing()
+                            else
+                                root.parseLink()
+                        }
+                    }
+                }
+
+                // 快捷切换行：仅保留「原始层级」与「全部解析」两个下拉框
+                Row {
+                    id: modeRow
+                    width: parent.width
+                    height: PluginTheme.controlHeight
+                    spacing: root.sectionSpacing
+
+                    AppSelect {
+                        id: storageBox
+                        width: root.selectFitWidth(storageOptionMetrics, storageBox)
+                        height: PluginTheme.controlHeight
+                        model: ["原始层级", "仅使用父级", "当前目录"]
+                        onActivated: function() {
+                            var modes = ["original", "parent", "current"]
+                            var m = (currentIndex >= 0 && currentIndex < modes.length) ? modes[currentIndex] : "original"
+                            root.setStorageMode(m)
+                        }
+                    }
+
+                    AppSelect {
+                        id: depthBox
+                        width: root.selectFitWidth(depthOptionMetrics, depthBox)
+                        height: PluginTheme.controlHeight
+                        enabled: root.requestId.length === 0
+                        model: ["全部解析", "当前深度"]
+                        onActivated: function() {
+                            root.setDepthMode(currentIndex === 1 ? "current" : "tree")
+                        }
+                    }
+                }
+
+                Row {
+                    width: parent.width
+                    height: root.treeParsing ? PluginTheme.controlHeight : 0
+                    visible: root.treeParsing
+                    spacing: root.sectionSpacing
+
+                    AppProgressBar {
+                        requestedWidth: Math.max(0, parent.width - folderProgressLabel.width - parent.spacing)
+                        minimumWidth: 0
+                        maximumWidth: requestedWidth
+                        value: root.treeProgress * 100
+                        showPercentage: false
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Text {
+                        id: folderProgressLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, parent.width * 0.55)
+                        text: "已解析 " + root.parsedFolders + " / 已发现 "
+                              + root.discoveredFolders + " 个目录"
+                        color: PluginTheme.mutedText
+                        font.family: PluginTheme.fontFamily
+                        font.pixelSize: PluginTheme.smallFontSize
+                        elide: Text.ElideRight
+                    }
+                }
 
         AppGroupBox {
             id: completionBanner
@@ -1973,34 +1989,74 @@ PluginWorkspacePage {
                 root.handleContextAction(action, row)
             }
         }
-    }
+            } // end Tab 1: 网盘列表
 
-    AppContextMenu {
-        id: routeMenu
-        onActionTriggered: function(action) {
-            root.handleRouteAction(action)
-        }
-    }
-
-    footerActions: Row {
-        spacing: root.sectionSpacing
-
-        AppButton {
-            text: {
-                var total = root.queueTasks ? root.queueTasks.length : 0
-                if (total <= 0)
-                    return "下载队列"
-                var active = root.activeDownloadCount()
-                return "下载队列 (" + active + "/" + total + ")"
+            // 页面 2：预设管理
+            PresetLinksPanel {
+                id: presetPanel
+                anchors.fill: parent
+                visible: root.activeTab === "presets"
+                presets: root.savedLinks
+                onSavePresetRequested: function(id, name, url) { root.savePreset(id, name, url) }
+                onDeletePresetRequested: function(id) { root.deletePreset(id) }
+                onPinPresetRequested: function(id) { root.pinPreset(id) }
+                onUsePresetRequested: function(url, autoParse) { root.usePreset(url, autoParse) }
+                onCopyTextRequested: function(text, msg) { root.copyText(text, msg) }
             }
-            onClicked: root.queuePanelVisible = !root.queuePanelVisible
-        }
 
-        AppButton {
-            text: "开始下载"
-            primary: true
-            enabled: root.requestId.length === 0 && root.driveRows.length > 0
-            onClicked: root.downloadSelected()
-        }
+            // 页面 3：下载队列
+            DownloadQueuePanel {
+                id: queuePanel
+                anchors.fill: parent
+                visible: root.activeTab === "queue"
+                tasks: root.queueTasks
+                maxConcurrent: root.maxConcurrentDownloads
+                globalPaused: root.globalPaused
+                onOpenSettingsRequested: root.activeTab = "settings"
+                onPauseAllRequested: root.pauseAllTasks()
+                onResumeAllRequested: root.resumeAllTasks()
+                onRetryAllRequested: root.retryAllFailedTasks()
+                onClearCompletedRequested: root.clearCompletedTasks()
+                onClearAllRequested: root.clearAllTasks()
+                onPauseTaskRequested: function(uid) { root.pauseTask(uid) }
+                onResumeTaskRequested: function(uid) { root.resumeTask(uid) }
+                onRetryTaskRequested: function(uid) { root.retryTask(uid) }
+                onPrioritizeTaskRequested: function(uid) { root.prioritizeTask(uid) }
+                onRemoveTaskRequested: function(uid, removeFile) { root.removeTask(uid, removeFile) }
+                onCopyTextRequested: function(text, msg) { root.copyText(text, msg) }
+            }
+
+            // 页面 4：设置
+            SettingsPanel {
+                id: settingsPanel
+                anchors.fill: parent
+                visible: root.activeTab === "settings"
+                maxConcurrent: root.maxConcurrentDownloads
+                saveDirectory: root.saveDirectory
+                storageMode: root.storageMode
+                autoRetry: root.autoRetry
+                autoSwitchToQueue: root.autoSwitchToQueue
+                route: root.route
+                depthMode: root.depthMode
+                presetCount: root.savedLinks.length
+                onMaxConcurrentUpdated: function(value) { root.setMaxConcurrent(value) }
+                onChooseDirectoryRequested: root.chooseDirectory()
+                onClearDirectoryRequested: root.clearDirectory()
+                onStorageModeUpdated: function(mode) { root.setStorageMode(mode) }
+                onAutoRetryUpdated: function(enabled) { root.setAutoRetry(enabled) }
+                onAutoSwitchUpdated: function(enabled) { root.setAutoSwitchToQueue(enabled) }
+                onRouteUpdated: function(r) { root.setRoute(r) }
+                onDepthModeUpdated: function(mode) { root.setDepthMode(mode) }
+                onResetDefaultsRequested: root.resetDefaultSettings()
+            }
+        } // end contentArea
+    }
+
+    footerActions: AppButton {
+        text: "开始下载"
+        primary: true
+        visible: root.activeTab === "list"
+        enabled: root.requestId.length === 0 && root.driveRows.length > 0
+        onClicked: root.downloadSelected()
     }
 }

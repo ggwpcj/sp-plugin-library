@@ -70,7 +70,7 @@ AppGroupBox {
     }
 
     Column {
-        width: parent.width
+        anchors.fill: parent
         spacing: PluginTheme.dp(6)
 
         // 标题栏
@@ -79,7 +79,7 @@ AppGroupBox {
             spacing: PluginTheme.dp(6)
 
             Text {
-                width: Math.max(0, parent.width - addBtn.width - closeBtn.width - parent.spacing * 2)
+                width: Math.max(0, parent.width - addBtn.width - parent.spacing)
                 height: PluginTheme.controlHeight
                 verticalAlignment: Text.AlignVCenter
                 text: "常用链接预设（" + (panel.presets ? panel.presets.length : 0) + "）"
@@ -94,12 +94,6 @@ AppGroupBox {
                 id: addBtn
                 text: "+ 新建预设"
                 onClicked: panel.openNewEditor("", "")
-            }
-
-            AppButton {
-                id: closeBtn
-                text: "收起"
-                onClicked: panel.closeRequested()
             }
         }
 
@@ -177,10 +171,10 @@ AppGroupBox {
             onTextChanged: panel.searchQuery = text
         }
 
-        // 预设列表
+        // 预设列表（占满剩余全部高度）
         Rectangle {
             width: parent.width
-            height: Math.min(PluginTheme.dp(180), Math.max(PluginTheme.dp(64), presetList.contentHeight + PluginTheme.dp(8)))
+            height: Math.max(PluginTheme.dp(80), parent.height - y)
             color: "transparent"
             border.color: PluginTheme.border
             border.width: 1
