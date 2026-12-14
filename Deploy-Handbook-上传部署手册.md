@@ -156,15 +156,16 @@ SAULT : source_files=15（57566B）
 ```
 
 ```
-发布轮次  : v1.13（兼容 snake_case 进度字段并修复队列进度条显示）✅ 2026-12 已完成
-版本      : v1.13（修复 v1.12 实测进度条不动问题）
+发布轮次  : v1.13（兼容 snake_case 进度字段并修复队列进度条显示；线路改为二级代理/一级代理）✅ 2026-12 已完成
+版本      : v1.13（第2轮同版本覆盖，用户要求保持 v1.13 不升版）
 包名      : sp-gdrive-downloader-v1.13.pkg
-sha256    : 09d9e4d68ad87186bc4f2d65afddf6c8cc98c400ed8658a5265c530adc8539af ✅
-打包输出  : C:\SPdrive-buildw\pkg-v1.13-r1（新打包器，5项校验全过含plugin-api-capabilities）
-Release ID: 481241774（新建 Release，tag=v1.13）
-新asset ID: 878379999 ✅ HASH_MATCH=True
-SAULT : source_files=15（57950B）
-推送    : 源码 6326369（功能+清单）→ lists.yaml 落库与手册回填
+sha256    : b980ffe9a61f82be2f5db42093e6f666efa6890ab8eef22558655cade3df257e ✅
+打包输出  : C:\SPdrive-buildw\pkg-v1.13-r2（新打包器，5项校验全过含plugin-api-capabilities）
+Release ID: 481241774（沿用 Release，tag=v1.13）
+旧asset ID: 878379999（已删）
+新asset ID: 878406700 ✅ HASH_MATCH=True
+SAULT : source_files=15（58030B）
+推送    : 源码与 lists.yaml 落库与手册回填
 契约    : 插件API版本保持 1、最低SP版本保持 3.0-beta-1；未引入 API 1 之外的任何能力
 打包前备份: 分支 backup/v1.12-pre-v1.13-20261214
 ```

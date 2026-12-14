@@ -36,8 +36,7 @@ Flickable {
     }
 
     function routeIndex(r) {
-        if (r === "direct") return 1
-        if (r === "auto") return 2
+        if (r === "front") return 1
         return 0
     }
 
@@ -183,11 +182,9 @@ Flickable {
                     AppSelect {
                         id: routeSelect
                         anchors.fill: parent
-                        model: ["二级代理（推荐）", "宿主核心直连", "自动选路"]
+                        model: ["二级代理（推荐）", "一级代理"]
                         onActivated: function() {
-                            var routes = ["second", "direct", "auto"]
-                            var r = (currentIndex >= 0 && currentIndex < routes.length) ? routes[currentIndex] : "second"
-                            panel.routeUpdated(r)
+                            panel.routeUpdated(currentIndex === 1 ? "front" : "second")
                         }
                     }
                 }

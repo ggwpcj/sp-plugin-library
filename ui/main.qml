@@ -248,14 +248,12 @@ PluginWorkspacePage {
     }
 
     function chooseRoute(routeName) {
-        root.route = String(routeName || "second")
+        root.route = (routeName === "front") ? "front" : "second"
         root.spPlugin.set("route", root.route)
         root.resetFolderCache()
         if (root.pathStack.length > 0)
             root.setActivity("线路已切换；目录缓存已清除，请刷新当前目录");
-        if (root.route === "front" || root.route === "second")
-            root.spPlugin.checkProxy(root.route, "解析谷歌网盘")
-        routeButton.text = "线路：" + root.routeLabelText()
+        root.spPlugin.checkProxy(root.route, "解析谷歌网盘")
     }
 
     function routeMenuActions() {
@@ -1022,9 +1020,7 @@ PluginWorkspacePage {
     }
 
     function setRoute(r) {
-        var val = (r === "direct" || r === "auto") ? r : "second"
-        root.route = val
-        root.spPlugin.set("route", val)
+        root.chooseRoute(r === "front" ? "front" : "second")
     }
 
     function clearDirectory() {
