@@ -695,6 +695,9 @@ PluginWorkspacePage {
         task.status = "submitting"
         task.errorText = ""
         task.userPaused = false
+        root.spPlugin.log("提交宿主下载 name=" + String(task.name || "")
+                          + " route=" + String(root.route || "")
+                          + " dir=" + String(task.directory || ""))
         var requestId = root.spPlugin.download({
             "url": String(task.url),
             "directory": String(task.directory || ""),
@@ -706,8 +709,17 @@ PluginWorkspacePage {
             "autoRename": true,
             "showProgressToast": false
         })
-        task.requestId = String(requestId)
-        root.queueByRequest[String(requestId)] = task
+        var reqStr = String(requestId || "")
+        if (reqStr.length === 0) {
+            task.status = "failed"
+            task.errorText = "宿主未创建下载请求"
+            root.recordFailure(task.name)
+            root.spPlugin.showToast("创建下载失败：" + String(task.name), "error", "gdrive-queue-fail")
+            root.updateBanner()
+            return
+        }
+        task.requestId = reqStr
+        root.queueByRequest[reqStr] = task
     }
 
     function scheduleQueue() {
@@ -1036,11 +1048,13 @@ PluginWorkspacePage {
     }
 
     function loadSavedLinks() {
-        var raw = root.spPlugin.get("savedLinks", [])
+        var raw = root.spPlugin.get("savedLinksJson", "")
+        if (!raw || (typeof raw === "string" && raw.trim().length === 0))
+            raw = root.spPlugin.get("savedLinks", [])
         if (typeof raw === "string") {
             try { raw = JSON.parse(raw) } catch (e) { raw = [] }
         }
-        if (!Array.isArray(raw))
+        if (!raw || typeof raw.length !== "number")
             raw = []
         var clean = []
         for (var i = 0; i < raw.length; i++) {
@@ -1058,8 +1072,24 @@ PluginWorkspacePage {
     }
 
     function persistSavedLinks(list) {
-        root.savedLinks = list.slice()
-        root.spPlugin.set("savedLinks", root.savedLinks)
+        var clean = []
+        for (var i = 0; i < list.length; i++) {
+            var item = list[i]
+            if (item && item.url) {
+                clean.push({
+                    "id": String(item.id || ("p-" + i + "-" + Date.now())),
+                    "name": String(item.name || "未命名链接"),
+                    "url": String(item.url),
+                    "updatedAt": Number(item.updatedAt || Date.now())
+                })
+            }
+        }
+        root.savedLinks = clean
+        var payload = JSON.stringify(clean)
+        var okJson = root.spPlugin.set("savedLinksJson", payload)
+        root.spPlugin.set("savedLinks", payload)
+        if (!okJson)
+            root.spPlugin.log("保存预设失败：spPlugin.set(savedLinksJson) 返回 false")
     }
 
     function defaultPresetName(url) {
@@ -1210,6 +1240,8 @@ PluginWorkspacePage {
 
     function downloadSelected() {
         var selected = table.selectedItems()
+        if ((!selected || selected.length === 0) && table.currentItem && table.currentItem.type === "file")
+            selected = [table.currentItem]
         if (!selected || selected.length === 0) {
             root.spPlugin.showToast("请先勾选要下载的文件或文件夹", "warning", "gdrive-no-selection")
             return
@@ -1243,7 +1275,7 @@ PluginWorkspacePage {
                 addedCount++
         }
         root.refreshQueueTasks()
-        if (addedCount > 0 && root.autoSwitchToQueue)
+        if (root.autoSwitchToQueue)
             root.activeTab = "queue"
         root.scheduleQueue()
         var message = addedCount > 0
