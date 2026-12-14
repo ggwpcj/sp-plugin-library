@@ -113,6 +113,20 @@ SAULT : source_files=14（含 ui/DownloadQueuePanel.qml、ui/PresetLinksPanel.qm
 打包前备份: 分支 backup/v1.8-pre-v1.9-20261214
 ```
 
+```
+发布轮次  : v1.10（左侧4分类侧栏布局重构：网盘列表 / 预设管理 / 下载队列 / 独立设置页）✅ 2026-12 已完成
+版本      : v1.10（用户明确要求重构侧栏与设置页并在 SP 在线更新测试）
+包名      : sp-gdrive-downloader-v1.10.pkg
+sha256    : f2a48a948f1006b06fb054d3c729169d1ddc29dc29f12c2122cac8a4167b5570 ✅
+打包输出  : C:\SPdrive-buildw\pkg-v1.10-r1（新打包器，5项校验全过含plugin-api-capabilities）
+Release ID: 481195818（新建 Release，tag=v1.10）
+新asset ID: 878191668 ✅ HASH_MATCH=True
+SAULT : source_files=15（含 ui/SettingsPanel.qml、ui/DownloadQueuePanel.qml、ui/PresetLinksPanel.qml，56718B）
+推送    : 源码 d78f279（功能+清单）→ lists.yaml 落库与手册回填
+契约    : 插件API版本保持 1、最低SP版本保持 3.0-beta-1；未引入 API 1 之外的任何能力
+打包前备份: 分支 backup/v1.9-pre-v1.10-20261214
+```
+
 ---
 
 ## 一、SP 在线更新机制与校验契约（部署铁律）
@@ -287,3 +301,4 @@ git add -A; git commit -m "手册回填 vX.Y 发布数字（sha/Release/asset/PR
 - v1.7 第 2 轮：下载直链统一附加 `confirm=t`，修复加密/分卷压缩包下载到病毒扫描确认页 HTML（R-24/F-16）——**已发布**（sha 61ccff04，asset 602474065，PR #4 head 1e422d6 open，待上游合并）
 - v1.8：下载完成提示层（页脚常驻计数 + 批次结束完成横幅 + 一次汇总 toast + 复制目录路径/文件清单），并修复"完成无提示"的四个根因（R-25/R-26/R-27、F-17）——**已发布**（sha 4394c834，asset 611813042，Release 403453253，PR #4 head c085bf8 open，待上游合并）
 - v1.9：统一下载队列管理面板（关闭分散悬浮小窗，收拢进插件内嵌队列）、默认 3 并发 + 用户自定义设置、全局/单任务暂停恢复重试移除、常用链接预设列表（添加/改名/编辑/置顶/搜索/删除/右键菜单）——**已发布**（sha 6fab7432，asset 878125729，Release 481178846）
+- v1.10：左侧 4 分类侧栏布局重构（网盘列表 / 预设管理 / 下载队列 / 独立设置页），将目录存储路径与网络线路设置移入设置页，列表页仅保留「原始层级」「全部解析」两个快捷下拉框——**已发布**（sha f2a48a94，asset 878191668，Release 481195818）

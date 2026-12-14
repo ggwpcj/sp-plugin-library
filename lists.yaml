@@ -3,6 +3,6 @@
   api_version: 1
   minimum_sp_version: 3.0-beta-1
   package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.10/sp-gdrive-downloader-v1.10.pkg
-  sha256: ""
+  sha256: f2a48a948f1006b06fb054d3c729169d1ddc29dc29f12c2122cac8a4167b5570
   author: ggwpcj
   introduction: 谷歌网盘(Google Drive)文件下载插件：支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 分享链接自动识别、直链 confirm 校验；本次 v1.10 全面重构界面为「左侧 4 分类侧边栏 + 右侧独立页面」（网盘列表 / 预设管理 / 下载队列 / 设置），彻底告别面板堆叠遮挡；支持统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、常用链接预设收藏与重命名/右键菜单，并在独立设置页集中管理保存目录、并发数、网络线路与解析默认项。适用 Windows/Linux/Mac。
