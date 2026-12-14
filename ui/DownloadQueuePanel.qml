@@ -10,7 +10,7 @@ Item {
     property var tasks: []
     property int maxConcurrent: 3
     property bool globalPaused: false
-    property string filterMode: "all" // "all" | "active" | "paused" | "completed" | "failed"
+    property string filterMode: "active" // "active" | "paused" | "completed" | "failed"
     property var contextTask: null
 
     signal openSettingsRequested()
@@ -28,8 +28,6 @@ Item {
 
     readonly property var filteredTasks: {
         var list = panel.tasks || []
-        if (panel.filterMode === "all")
-            return list
         return list.filter(function(item) {
             if (!item) return false
             if (panel.filterMode === "active")
@@ -42,6 +40,58 @@ Item {
                 return item.status === "failed"
             return true
         })
+    }
+
+    onFilteredTasksChanged: syncQueueModel()
+    Component.onCompleted: syncQueueModel()
+
+    ListModel {
+        id: queueModel
+    }
+
+    function syncQueueModel() {
+        var list = panel.filteredTasks || []
+        // 若长度和 uid 顺序一致，原地 setProperty，绝不销毁重建委托和进度条
+        var sameOrder = (queueModel.count === list.length)
+        if (sameOrder) {
+            for (var k = 0; k < list.length; k++) {
+                var item = list[k]
+                if (!item || String(queueModel.get(k).uid) !== String(item.uid || "")) {
+                    sameOrder = false
+                    break
+                }
+            }
+        }
+        if (sameOrder) {
+            for (var i = 0; i < list.length; i++) {
+                var t = list[i]
+                queueModel.setProperty(i, "name", String(t.name || "下载任务"))
+                queueModel.setProperty(i, "url", String(t.url || ""))
+                queueModel.setProperty(i, "directory", String(t.directory || ""))
+                queueModel.setProperty(i, "status", String(t.status || "queued"))
+                queueModel.setProperty(i, "receivedBytes", Number(t.receivedBytes || 0))
+                queueModel.setProperty(i, "totalBytes", Number(t.totalBytes || 0))
+                queueModel.setProperty(i, "progress", Number(t.progress || 0))
+                queueModel.setProperty(i, "errorText", String(t.errorText || ""))
+            }
+            return
+        }
+        queueModel.clear()
+        for (var j = 0; j < list.length; j++) {
+            var row = list[j]
+            if (!row) continue
+            queueModel.append({
+                "uid": String(row.uid || ""),
+                "name": String(row.name || "下载任务"),
+                "url": String(row.url || ""),
+                "directory": String(row.directory || ""),
+                "status": String(row.status || "queued"),
+                "receivedBytes": Number(row.receivedBytes || 0),
+                "totalBytes": Number(row.totalBytes || 0),
+                "progress": Number(row.progress || 0),
+                "errorText": String(row.errorText || "")
+            })
+        }
     }
 
     function countByStatus(matchFn) {
@@ -193,14 +243,13 @@ Item {
             }
         }
 
-        // 状态筛选条
+        // 状态筛选条（仅保留：进行中 / 已暂停 / 已完成 / 失败）
         Row {
             width: parent.width
             spacing: PluginTheme.dp(4)
 
             Repeater {
                 model: [
-                    {"key": "all", "label": "全部"},
                     {"key": "active", "label": "进行中"},
                     {"key": "paused", "label": "已暂停"},
                     {"key": "completed", "label": "已完成"},
@@ -237,15 +286,50 @@ Item {
                 id: queueList
                 anchors.fill: parent
                 anchors.margins: PluginTheme.dp(4)
+                anchors.rightMargin: PluginTheme.dp(10)
                 clip: true
                 spacing: PluginTheme.dp(4)
-                model: panel.filteredTasks
+                interactive: true
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                model: queueModel
+
+                function scrollByWheel(distance) {
+                    var limit = Math.max(0, contentHeight - height)
+                    if (limit <= 0)
+                        return false
+                    var next = Math.max(0, Math.min(limit, contentY + distance))
+                    if (next === contentY)
+                        return false
+                    contentY = next
+                    return true
+                }
+
+                WheelHandler {
+                    target: null
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: function(event) {
+                        var pixelDelta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : 0
+                        var angleDelta = event.angleDelta.y !== 0 ? event.angleDelta.y : 0
+                        var distance = pixelDelta !== 0
+                                ? -pixelDelta : -(angleDelta / 120.0) * PluginTheme.dp(48)
+                        event.accepted = queueList.scrollByWheel(distance)
+                    }
+                }
 
                 delegate: Rectangle {
                     id: rowItem
-                    required property var modelData
+                    required property string uid
+                    required property string name
+                    required property string url
+                    required property string directory
+                    required property string status
+                    required property real receivedBytes
+                    required property real totalBytes
+                    required property real progress
+                    required property string errorText
                     required property int index
-                    width: queueList.width
+                    width: ListView.view ? ListView.view.width : 0
                     height: rowCol.implicitHeight + PluginTheme.dp(8)
                     radius: PluginTheme.dp(4)
                     color: rowMouse.containsMouse ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : "transparent"
@@ -257,7 +341,13 @@ Item {
                         acceptedButtons: Qt.RightButton
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton)
-                                panel.openTaskMenu(rowItem.modelData, rowItem, mouse.x, mouse.y)
+                                panel.openTaskMenu({
+                                    "uid": rowItem.uid,
+                                    "name": rowItem.name,
+                                    "url": rowItem.url,
+                                    "directory": rowItem.directory,
+                                    "status": rowItem.status
+                                }, rowItem, mouse.x, mouse.y)
                         }
                     }
 
@@ -277,7 +367,7 @@ Item {
                                 width: Math.max(0, parent.width - statusBadge.width - actionRow.width - parent.spacing * 2)
                                 height: PluginTheme.dp(22)
                                 verticalAlignment: Text.AlignVCenter
-                                text: String((rowItem.modelData && rowItem.modelData.name) || "下载任务")
+                                text: rowItem.name
                                 color: PluginTheme.text
                                 font.family: PluginTheme.fontFamily
                                 font.pixelSize: PluginTheme.smallFontSize
@@ -289,8 +379,8 @@ Item {
                                 id: statusBadge
                                 height: PluginTheme.dp(22)
                                 verticalAlignment: Text.AlignVCenter
-                                text: panel.statusLabel(rowItem.modelData ? rowItem.modelData.status : "")
-                                color: panel.statusColor(rowItem.modelData ? rowItem.modelData.status : "")
+                                text: panel.statusLabel(rowItem.status)
+                                color: panel.statusColor(rowItem.status)
                                 font.family: PluginTheme.fontFamily
                                 font.pixelSize: PluginTheme.smallFontSize
                             }
@@ -300,28 +390,28 @@ Item {
                                 spacing: PluginTheme.dp(4)
 
                                 AppButton {
-                                    visible: rowItem.modelData && (rowItem.modelData.status === "running"
-                                                                   || rowItem.modelData.status === "submitting"
-                                                                   || rowItem.modelData.status === "queued")
+                                    visible: rowItem.status === "running"
+                                             || rowItem.status === "submitting"
+                                             || rowItem.status === "queued"
                                     text: "暂停"
-                                    onClicked: panel.pauseTaskRequested(String(rowItem.modelData.uid))
+                                    onClicked: panel.pauseTaskRequested(rowItem.uid)
                                 }
 
                                 AppButton {
-                                    visible: rowItem.modelData && rowItem.modelData.status === "paused"
+                                    visible: rowItem.status === "paused"
                                     text: "继续"
-                                    onClicked: panel.resumeTaskRequested(String(rowItem.modelData.uid))
+                                    onClicked: panel.resumeTaskRequested(rowItem.uid)
                                 }
 
                                 AppButton {
-                                    visible: rowItem.modelData && rowItem.modelData.status === "failed"
+                                    visible: rowItem.status === "failed"
                                     text: "重试"
-                                    onClicked: panel.retryTaskRequested(String(rowItem.modelData.uid))
+                                    onClicked: panel.retryTaskRequested(rowItem.uid)
                                 }
 
                                 AppButton {
                                     text: "移除"
-                                    onClicked: panel.removeTaskRequested(String(rowItem.modelData.uid), false)
+                                    onClicked: panel.removeTaskRequested(rowItem.uid, false)
                                 }
                             }
                         }
@@ -329,25 +419,44 @@ Item {
                         Row {
                             width: parent.width
                             spacing: PluginTheme.dp(8)
-                            visible: rowItem.modelData && rowItem.modelData.status !== "completed"
 
-                            AppProgressBar {
-                                requestedWidth: Math.max(40, parent.width - sizeInfo.width - parent.spacing)
-                                minimumWidth: 0
-                                maximumWidth: requestedWidth
+                            // 进度条：未下载空心、下载中按百分比填充、已完成实心满条、失败红色
+                            Rectangle {
+                                id: progressTrack
+                                width: Math.max(60, parent.width - sizeInfo.width - parent.spacing)
+                                height: PluginTheme.dp(10)
+                                radius: PluginTheme.dp(5)
                                 anchors.verticalCenter: parent.verticalCenter
-                                showPercentage: false
-                                value: {
-                                    var t = rowItem.modelData
-                                    if (!t) return 0
-                                    if (t.status === "completed") return 100
-                                    if (Number(t.progress || 0) > 0)
-                                        return Math.max(0, Math.min(100, Number(t.progress)))
-                                    var total = Number(t.totalBytes || 0)
-                                    var recv = Number(t.receivedBytes || 0)
-                                    if (total > 0)
-                                        return Math.max(0, Math.min(100, (recv / total) * 100))
+                                color: "transparent"
+                                border.width: 1
+                                border.color: rowItem.status === "failed"
+                                              ? PluginTheme.danger
+                                              : (rowItem.status === "completed" ? PluginTheme.primary : PluginTheme.border)
+                                clip: true
+
+                                readonly property real ratio: {
+                                    if (rowItem.status === "completed") return 1.0
+                                    if (rowItem.status === "failed") {
+                                        if (rowItem.totalBytes > 0 && rowItem.receivedBytes > 0)
+                                            return Math.max(0.15, Math.min(1.0, rowItem.receivedBytes / rowItem.totalBytes))
+                                        return 1.0
+                                    }
+                                    if (rowItem.progress > 0)
+                                        return Math.max(0, Math.min(1.0, rowItem.progress / 100.0))
+                                    if (rowItem.totalBytes > 0)
+                                        return Math.max(0, Math.min(1.0, rowItem.receivedBytes / rowItem.totalBytes))
                                     return 0
+                                }
+
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: Math.round(parent.width * parent.ratio)
+                                    radius: parent.radius
+                                    color: rowItem.status === "failed"
+                                           ? PluginTheme.danger
+                                           : (rowItem.status === "paused" ? PluginTheme.mutedText : PluginTheme.primary)
                                 }
                             }
 
@@ -355,19 +464,21 @@ Item {
                                 id: sizeInfo
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: {
-                                    var t = rowItem.modelData
-                                    if (!t) return ""
-                                    var total = Number(t.totalBytes || 0)
-                                    var recv = Number(t.receivedBytes || 0)
-                                    if (t.status === "failed" && t.errorText)
-                                        return String(t.errorText)
-                                    if (total > 0)
-                                        return panel.formatBytes(recv) + " / " + panel.formatBytes(total)
-                                    if (recv > 0)
-                                        return panel.formatBytes(recv)
-                                    return t.status === "queued" ? "等待调度" : "准备中"
+                                    if (rowItem.status === "failed" && rowItem.errorText)
+                                        return rowItem.errorText
+                                    if (rowItem.totalBytes > 0) {
+                                        var pct = rowItem.status === "completed" ? 100
+                                                  : Math.round(Math.max(0, Math.min(100, (rowItem.receivedBytes / rowItem.totalBytes) * 100)))
+                                        return panel.formatBytes(rowItem.receivedBytes) + " / " + panel.formatBytes(rowItem.totalBytes) + " (" + pct + "%)"
+                                    }
+                                    if (rowItem.receivedBytes > 0) {
+                                        var p2 = rowItem.progress > 0 ? " (" + Math.round(rowItem.progress) + "%)" : ""
+                                        return panel.formatBytes(rowItem.receivedBytes) + p2
+                                    }
+                                    if (rowItem.status === "completed") return "已完成 (100%)"
+                                    return rowItem.status === "queued" ? "等待调度 (0%)" : "准备中 (0%)"
                                 }
-                                color: rowItem.modelData && rowItem.modelData.status === "failed"
+                                color: rowItem.status === "failed"
                                        ? PluginTheme.danger : PluginTheme.mutedText
                                 font.family: PluginTheme.fontFamily
                                 font.pixelSize: PluginTheme.smallFontSize
@@ -375,6 +486,19 @@ Item {
                         }
                     }
                 }
+            }
+
+            // 垂直滚动条指示器
+            Rectangle {
+                visible: queueList.contentHeight > queueList.height
+                anchors.right: parent.right
+                anchors.rightMargin: PluginTheme.dp(3)
+                width: PluginTheme.dp(4)
+                radius: PluginTheme.dp(2)
+                color: PluginTheme.mutedText
+                opacity: 0.45
+                y: PluginTheme.dp(4) + queueList.visibleArea.yPosition * (parent.height - PluginTheme.dp(8))
+                height: Math.max(PluginTheme.dp(20), queueList.visibleArea.heightRatio * (parent.height - PluginTheme.dp(8)))
             }
         }
     }

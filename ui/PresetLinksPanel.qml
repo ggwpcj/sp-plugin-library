@@ -220,9 +220,36 @@ Item {
                 id: presetList
                 anchors.fill: parent
                 anchors.margins: PluginTheme.dp(4)
+                anchors.rightMargin: PluginTheme.dp(10)
                 clip: true
                 spacing: PluginTheme.dp(3)
+                interactive: true
+                flickableDirection: Flickable.VerticalFlick
+                boundsBehavior: Flickable.StopAtBounds
                 model: panel.filteredPresets
+
+                function scrollByWheel(distance) {
+                    var limit = Math.max(0, contentHeight - height)
+                    if (limit <= 0)
+                        return false
+                    var next = Math.max(0, Math.min(limit, contentY + distance))
+                    if (next === contentY)
+                        return false
+                    contentY = next
+                    return true
+                }
+
+                WheelHandler {
+                    target: null
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: function(event) {
+                        var pixelDelta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : 0
+                        var angleDelta = event.angleDelta.y !== 0 ? event.angleDelta.y : 0
+                        var distance = pixelDelta !== 0
+                                ? -pixelDelta : -(angleDelta / 120.0) * PluginTheme.dp(48)
+                        event.accepted = presetList.scrollByWheel(distance)
+                    }
+                }
 
                 delegate: Rectangle {
                     id: pRow
@@ -302,6 +329,19 @@ Item {
                         }
                     }
                 }
+            }
+
+            // 垂直滚动条指示器
+            Rectangle {
+                visible: presetList.contentHeight > presetList.height
+                anchors.right: parent.right
+                anchors.rightMargin: PluginTheme.dp(3)
+                width: PluginTheme.dp(4)
+                radius: PluginTheme.dp(2)
+                color: PluginTheme.mutedText
+                opacity: 0.45
+                y: PluginTheme.dp(4) + presetList.visibleArea.yPosition * (parent.height - PluginTheme.dp(8))
+                height: Math.max(PluginTheme.dp(20), presetList.visibleArea.heightRatio * (parent.height - PluginTheme.dp(8)))
             }
         }
     }

@@ -704,7 +704,8 @@ PluginWorkspacePage {
             "taskKey": String(task.key || ""),
             "kind": "gdrive",
             "route": root.route,
-            "autoRename": true,
+            "autoRename": false,
+            "restartCompleted": false,
             "showProgressToast": false
         })
         var reqStr = String(requestId || "")
@@ -762,7 +763,7 @@ PluginWorkspacePage {
         if (!fromBatch && root.batchFinished())
             root.resetBatch()
         root.clearActivity()
-        var key = "gdrive-" + String(entry.rowId || entry.id || entry.name || "")
+        var key = "gdrive-" + String(entry.id || entry.rowId || entry.name || "")
         var existing = root.findTaskByKey(key)
         if (existing && (existing.status === "queued" || existing.status === "submitting"
                          || existing.status === "running" || existing.status === "paused")) {
@@ -1545,6 +1546,16 @@ PluginWorkspacePage {
                 return
             var taskId = String(task.taskId || task.task_id || task.id || "")
             var info = taskId.length > 0 ? root.queueByTask[String(taskId)] : null
+            if (!info) {
+                var tKey = String(task.taskKey || task.task_key || "")
+                if (tKey.length > 0) {
+                    info = root.findTaskByKey(tKey)
+                    if (info && taskId.length > 0) {
+                        info.taskId = taskId
+                        root.queueByTask[String(taskId)] = info
+                    }
+                }
+            }
             if (!info) {
                 // 页面刷新或重新解析后队列映射可能丢失；用任务自带的显示名兜底，
                 // 不能静默丢弃，否则用户永远等不到完成提示。

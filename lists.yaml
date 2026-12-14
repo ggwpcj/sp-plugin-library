@@ -1,8 +1,8 @@
 - name: SP-谷歌网盘下载
-  version: '1.14'
+  version: '1.15'
   api_version: 1
   minimum_sp_version: 3.0-beta-1
-  package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.14/sp-gdrive-downloader-v1.14.pkg
-  sha256: 962c59096fbeded56c80c48acadd4f940a63522d73594ffd382e5f5fbfbf2f34
+  package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.15/sp-gdrive-downloader-v1.15.pkg
+  sha256: ""
   author: ggwpcj
-  introduction: 谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、常用链接预设与右键菜单；本次 v1.14 修复：根据 SP 实测诊断日志，修复 `PluginTheme.hoverBackground` 未定义导致的 `ui-runtime` QColor 报错刷屏，包含 v1.13 全部进度条字段兼容（`received_bytes` / `total_bytes` / `progress` / `task_id`）及线路调整（二级代理 / 一级代理）。适用 Windows/Linux/Mac。
+  introduction: 谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、常用链接预设与右键菜单；本次 v1.15 修复：改用 `ListModel` 原地增量更新队列，移除「全部」仅保留「进行中 / 已暂停 / 已完成 / 失败」四类筛选，实现未下载空心、下载中实时填充百分比、已完成实心满条、失败红色的直观进度条，支持断点续传跳过已完成文件（`autoRename: false`、`restartCompleted: false`），并为队列与预设列表加入滚轮上下滚动与滚动条指示器。适用 Windows/Linux/Mac。
