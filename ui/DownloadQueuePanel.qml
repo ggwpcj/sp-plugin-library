@@ -248,7 +248,7 @@ Item {
                     width: queueList.width
                     height: rowCol.implicitHeight + PluginTheme.dp(8)
                     radius: PluginTheme.dp(4)
-                    color: rowMouse.containsMouse ? PluginTheme.hoverBackground : "transparent"
+                    color: rowMouse.containsMouse ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : "transparent"
 
                     MouseArea {
                         id: rowMouse

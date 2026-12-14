@@ -231,7 +231,7 @@ Item {
                     width: presetList.width
                     height: pRowContent.implicitHeight + PluginTheme.dp(8)
                     radius: PluginTheme.dp(4)
-                    color: pMouse.containsMouse ? PluginTheme.hoverBackground : "transparent"
+                    color: pMouse.containsMouse ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : "transparent"
 
                     MouseArea {
                         id: pMouse
