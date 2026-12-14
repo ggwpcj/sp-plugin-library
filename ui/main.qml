@@ -21,6 +21,14 @@ PluginWorkspacePage {
     property string totalSizeText: ""
     property var queueByRequest: ({})
     property var queueByTask: ({})
+    property var queueTasks: []
+    property int queueSeq: 0
+    property bool globalPaused: false
+    property int maxConcurrentDownloads: Math.max(1, Math.min(20, Number(root.spPlugin.get("maxConcurrentDownloads", 3)) || 3))
+    property bool autoOpenQueue: root.spPlugin.get("autoOpenQueue", true) !== false
+    property bool queuePanelVisible: false
+    property bool presetPanelVisible: false
+    property var savedLinks: []
     property int queuedCount: 0
     property int finishedCount: 0
     property int failedCount: 0
@@ -30,7 +38,7 @@ PluginWorkspacePage {
     property string completionDirectory: ""
     property bool bannerVisible: false
     property string activityText: ""
-    property bool autoRetry: true
+    property bool autoRetry: root.spPlugin.get("autoRetry", true) !== false
     property var pendingRetry: ({})
     property var driveRows: []
     property string treeRootUrl: ""
@@ -84,6 +92,7 @@ PluginWorkspacePage {
             root.route = "second"
             root.spPlugin.set("route", root.route)
         }
+        root.loadSavedLinks()
     }
 
     function chooseDirectory() {
@@ -99,13 +108,24 @@ PluginWorkspacePage {
     }
 
     function downloadStatusText() {
-        if (root.batchTotal <= 0)
+        var total = root.queueTasks ? root.queueTasks.length : 0
+        if (total <= 0 && root.batchTotal <= 0)
             return "就绪"
-        var parts = ["进行中 " + root.batchRunning]
-        parts.push("已完成 " + root.finishedCount)
-        if (root.failedCount > 0)
-            parts.push("失败 " + root.failedCount)
-        return parts.join(" · ") + " · 共 " + root.batchTotal + " 个任务"
+        var running = 0
+        var waiting = 0
+        var paused = 0
+        for (var i = 0; i < total; i++) {
+            var st = root.queueTasks[i] ? root.queueTasks[i].status : ""
+            if (st === "running" || st === "submitting") running++
+            else if (st === "queued") waiting++
+            else if (st === "paused") paused++
+        }
+        var parts = ["下载中 " + running]
+        if (waiting > 0) parts.push("排队 " + waiting)
+        if (paused > 0) parts.push("暂停 " + paused)
+        if (root.finishedCount > 0) parts.push("已完成 " + root.finishedCount)
+        if (root.failedCount > 0) parts.push("失败 " + root.failedCount)
+        return parts.join(" · ") + " · 共 " + Math.max(total, root.batchTotal) + " 个任务"
     }
 
     function resetBatch() {
@@ -642,40 +662,447 @@ PluginWorkspacePage {
         return base + (safe.length > 0 ? "/" + safe.join("/") : "")
     }
 
-    function startDownload(entry) {
-        if (!entry || !entry.downloadUrl) {
-            root.spPlugin.log("跳过下载：条目无 downloadUrl → " + String(entry && entry.name ? entry.name : "(空)"))
-            return
+    function refreshQueueTasks() {
+        root.queueTasks = root.queueTasks.slice()
+    }
+
+    function findTaskIndexByUid(uid) {
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            if (root.queueTasks[i] && String(root.queueTasks[i].uid) === String(uid))
+                return i
         }
-        // 双击单个文件时，若上一批次已结束则开一个新批次，避免计数串味
-        if (root.batchFinished())
-            root.resetBatch()
-        root.clearActivity()
-        var key = "gdrive-" + String(entry.rowId || entry.id || entry.name || "")
-        var directory = root.buildSaveDirectory(entry)
+        return -1
+    }
+
+    function findTaskByKey(key) {
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            if (root.queueTasks[i] && String(root.queueTasks[i].key) === String(key))
+                return root.queueTasks[i]
+        }
+        return null
+    }
+
+    function activeDownloadCount() {
+        var count = 0
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            var t = root.queueTasks[i]
+            if (t && (t.status === "running" || t.status === "submitting"))
+                count++
+        }
+        return count
+    }
+
+    function submitTaskToHost(task) {
+        if (!task || !task.url)
+            return
+        task.status = "submitting"
+        task.errorText = ""
+        task.userPaused = false
         var requestId = root.spPlugin.download({
-            "url": String(entry.downloadUrl),
-            "directory": directory,
-            "fileName": String(entry.name || "file"),
-            "displayName": String(entry.name || "file"),
-            "taskKey": key,
+            "url": String(task.url),
+            "directory": String(task.directory || ""),
+            "fileName": String(task.name || "file"),
+            "displayName": String(task.name || "file"),
+            "taskKey": String(task.key || ""),
             "kind": "gdrive",
             "route": root.route,
             "autoRename": true,
-            "showProgressToast": true
+            "showProgressToast": false
         })
-        root.queueByRequest[String(requestId)] = {
+        task.requestId = String(requestId)
+        root.queueByRequest[String(requestId)] = task
+    }
+
+    function scheduleQueue() {
+        if (root.globalPaused)
+            return
+        var limit = Math.max(1, Number(root.maxConcurrentDownloads || 3))
+        var changed = false
+        while (root.activeDownloadCount() < limit) {
+            var nextTask = null
+            for (var i = 0; i < root.queueTasks.length; i++) {
+                var candidate = root.queueTasks[i]
+                if (candidate && candidate.status === "queued") {
+                    nextTask = candidate
+                    break
+                }
+            }
+            if (!nextTask)
+                break
+            changed = true
+            if (nextTask.taskId && String(nextTask.taskId).length > 0) {
+                nextTask.status = "running"
+                nextTask.userPaused = false
+                if (nextTask.needsRetry) {
+                    nextTask.needsRetry = false
+                    root.spPlugin.controlDownload("retry", String(nextTask.taskId), false)
+                } else {
+                    root.spPlugin.controlDownload("resume", String(nextTask.taskId), false)
+                }
+            } else {
+                root.submitTaskToHost(nextTask)
+            }
+        }
+        if (changed)
+            root.refreshQueueTasks()
+    }
+
+    function enqueueDownload(entry, fromBatch) {
+        if (!entry || !entry.downloadUrl) {
+            root.spPlugin.log("跳过下载：条目无 downloadUrl → " + String(entry && entry.name ? entry.name : "(空)"))
+            return false
+        }
+        if (!fromBatch && root.batchFinished())
+            root.resetBatch()
+        root.clearActivity()
+        var key = "gdrive-" + String(entry.rowId || entry.id || entry.name || "")
+        var existing = root.findTaskByKey(key)
+        if (existing && (existing.status === "queued" || existing.status === "submitting"
+                         || existing.status === "running" || existing.status === "paused")) {
+            if (!fromBatch)
+                root.spPlugin.showToast("已在下载队列中：" + String(entry.name || "文件"),
+                                        "normal", "gdrive-dup-queue")
+            return false
+        }
+        var directory = root.buildSaveDirectory(entry)
+        var taskObj = {
+            "uid": "q-" + (++root.queueSeq),
             "key": key,
             "name": String(entry.name || "file"),
+            "url": String(entry.downloadUrl),
             "directory": directory,
+            "status": "queued",
+            "requestId": "",
             "taskId": "",
-            "status": "submitted",
-            "retries": 0
+            "receivedBytes": 0,
+            "totalBytes": Number(entry.sizeBytes || 0),
+            "retries": 0,
+            "errorText": "",
+            "userPaused": false,
+            "needsRetry": false
         }
+        root.queueTasks.push(taskObj)
         root.queuedCount++
         root.batchTotal++
         if (root.completionDirectory.length === 0 && directory.length > 0)
             root.completionDirectory = directory
+        return true
+    }
+
+    function startDownload(entry) {
+        var added = root.enqueueDownload(entry, false)
+        if (added) {
+            root.refreshQueueTasks()
+            if (root.autoOpenQueue)
+                root.queuePanelVisible = true
+            root.scheduleQueue()
+        }
+    }
+
+    function pauseTask(uid) {
+        var idx = root.findTaskIndexByUid(uid)
+        if (idx < 0) return
+        var task = root.queueTasks[idx]
+        if (task.status === "completed" || task.status === "failed" || task.status === "paused")
+            return
+        task.userPaused = true
+        var wasActive = (task.status === "running" || task.status === "submitting")
+        task.status = "paused"
+        if (wasActive && task.taskId && String(task.taskId).length > 0)
+            root.spPlugin.controlDownload("pause", String(task.taskId), false)
+        root.refreshQueueTasks()
+        if (wasActive && !root.globalPaused)
+            root.scheduleQueue()
+    }
+
+    function resumeTask(uid) {
+        var idx = root.findTaskIndexByUid(uid)
+        if (idx < 0) return
+        var task = root.queueTasks[idx]
+        if (task.status !== "paused")
+            return
+        task.userPaused = false
+        root.globalPaused = false
+        if (root.activeDownloadCount() < root.maxConcurrentDownloads) {
+            if (task.taskId && String(task.taskId).length > 0) {
+                task.status = "running"
+                root.spPlugin.controlDownload("resume", String(task.taskId), false)
+            } else {
+                root.submitTaskToHost(task)
+            }
+        } else {
+            task.status = "queued"
+        }
+        root.refreshQueueTasks()
+        root.scheduleQueue()
+    }
+
+    function retryTask(uid) {
+        var idx = root.findTaskIndexByUid(uid)
+        if (idx < 0) return
+        var task = root.queueTasks[idx]
+        if (task.status !== "failed")
+            return
+        task.retries = 0
+        task.errorText = ""
+        task.userPaused = false
+        task.needsRetry = (task.taskId && String(task.taskId).length > 0)
+        task.status = "queued"
+        root.failedCount = Math.max(0, root.failedCount - 1)
+        root.queuedCount++
+        root.globalPaused = false
+        root.refreshQueueTasks()
+        root.scheduleQueue()
+    }
+
+    function prioritizeTask(uid) {
+        var idx = root.findTaskIndexByUid(uid)
+        if (idx < 0) return
+        var task = root.queueTasks[idx]
+        if (task.status !== "queued" && task.status !== "paused")
+            return
+        root.queueTasks.splice(idx, 1)
+        var insertAt = 0
+        while (insertAt < root.queueTasks.length) {
+            var st = root.queueTasks[insertAt].status
+            if (st === "running" || st === "submitting")
+                insertAt++
+            else
+                break
+        }
+        root.queueTasks.splice(insertAt, 0, task)
+        root.refreshQueueTasks()
+        root.spPlugin.showToast("已优先排队：" + String(task.name), "normal", "gdrive-prioritize")
+    }
+
+    function removeTask(uid, removeFile) {
+        var idx = root.findTaskIndexByUid(uid)
+        if (idx < 0) return
+        var task = root.queueTasks[idx]
+        if (task.taskId && String(task.taskId).length > 0
+                && (task.status === "running" || task.status === "paused" || task.status === "completed" || task.status === "failed")) {
+            root.spPlugin.controlDownload("remove", String(task.taskId), Boolean(removeFile))
+        }
+        if (task.requestId) delete root.queueByRequest[String(task.requestId)]
+        if (task.taskId) delete root.queueByTask[String(task.taskId)]
+        if (task.status === "queued" || task.status === "submitting" || task.status === "running" || task.status === "paused") {
+            root.queuedCount = Math.max(0, root.queuedCount - 1)
+            root.batchTotal = Math.max(0, root.batchTotal - 1)
+        }
+        root.queueTasks.splice(idx, 1)
+        root.refreshQueueTasks()
+        root.scheduleQueue()
+    }
+
+    function pauseAllTasks() {
+        root.globalPaused = true
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            var task = root.queueTasks[i]
+            if (!task) continue
+            if (task.status === "running" || task.status === "submitting") {
+                task.userPaused = true
+                task.status = "paused"
+                if (task.taskId && String(task.taskId).length > 0)
+                    root.spPlugin.controlDownload("pause", String(task.taskId), false)
+            }
+        }
+        root.refreshQueueTasks()
+        root.spPlugin.showToast("已全部暂停下载", "normal", "gdrive-pause-all")
+    }
+
+    function resumeAllTasks() {
+        root.globalPaused = false
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            var task = root.queueTasks[i]
+            if (!task) continue
+            if (task.status === "paused") {
+                task.userPaused = false
+                task.status = "queued"
+            }
+        }
+        root.refreshQueueTasks()
+        root.scheduleQueue()
+        root.spPlugin.showToast("已恢复队列下载", "normal", "gdrive-resume-all")
+    }
+
+    function retryAllFailedTasks() {
+        var count = 0
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            var task = root.queueTasks[i]
+            if (task && task.status === "failed") {
+                task.retries = 0
+                task.errorText = ""
+                task.userPaused = false
+                task.needsRetry = (task.taskId && String(task.taskId).length > 0)
+                task.status = "queued"
+                root.failedCount = Math.max(0, root.failedCount - 1)
+                root.queuedCount++
+                count++
+            }
+        }
+        if (count > 0) {
+            root.globalPaused = false
+            root.refreshQueueTasks()
+            root.scheduleQueue()
+            root.spPlugin.showToast("已重试 " + count + " 个失败任务", "normal", "gdrive-retry-all")
+        }
+    }
+
+    function clearCompletedTasks() {
+        var next = []
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            var task = root.queueTasks[i]
+            if (!task) continue
+            if (task.status === "completed") {
+                if (task.requestId) delete root.queueByRequest[String(task.requestId)]
+                if (task.taskId) delete root.queueByTask[String(task.taskId)]
+                continue
+            }
+            next.push(task)
+        }
+        root.queueTasks = next
+    }
+
+    function clearAllTasks() {
+        for (var i = 0; i < root.queueTasks.length; i++) {
+            var task = root.queueTasks[i]
+            if (task && task.taskId && String(task.taskId).length > 0
+                    && (task.status === "running" || task.status === "paused")) {
+                root.spPlugin.controlDownload("remove", String(task.taskId), false)
+            }
+        }
+        root.queueByRequest = ({})
+        root.queueByTask = ({})
+        root.queueTasks = []
+        root.globalPaused = false
+        root.resetBatch()
+    }
+
+    function setMaxConcurrent(value) {
+        var v = Math.max(1, Math.min(20, Number(value) || 3))
+        root.maxConcurrentDownloads = v
+        root.spPlugin.set("maxConcurrentDownloads", v)
+        root.scheduleQueue()
+    }
+
+    function setAutoOpenQueue(enabled) {
+        root.autoOpenQueue = Boolean(enabled)
+        root.spPlugin.set("autoOpenQueue", root.autoOpenQueue)
+    }
+
+    function setAutoRetry(enabled) {
+        root.autoRetry = Boolean(enabled)
+        root.spPlugin.set("autoRetry", root.autoRetry)
+    }
+
+    function loadSavedLinks() {
+        var raw = root.spPlugin.get("savedLinks", [])
+        if (typeof raw === "string") {
+            try { raw = JSON.parse(raw) } catch (e) { raw = [] }
+        }
+        if (!Array.isArray(raw))
+            raw = []
+        var clean = []
+        for (var i = 0; i < raw.length; i++) {
+            var item = raw[i]
+            if (item && item.url) {
+                clean.push({
+                    "id": String(item.id || ("p-" + i + "-" + Date.now())),
+                    "name": String(item.name || "未命名链接"),
+                    "url": String(item.url),
+                    "updatedAt": Number(item.updatedAt || Date.now())
+                })
+            }
+        }
+        root.savedLinks = clean
+    }
+
+    function persistSavedLinks(list) {
+        root.savedLinks = list.slice()
+        root.spPlugin.set("savedLinks", root.savedLinks)
+    }
+
+    function defaultPresetName(url) {
+        if (root.pathStack && root.pathStack.length > 0) {
+            var top = root.pathStack[root.pathStack.length - 1]
+            if (top && top.name && String(top.name).length > 0)
+                return String(top.name)
+        }
+        if (root.driveRows && root.driveRows.length === 1 && root.driveRows[0] && root.driveRows[0].name)
+            return String(root.driveRows[0].name)
+        return "谷歌网盘链接"
+    }
+
+    function bookmarkCurrentLink() {
+        var url = String(linkField.text || "").trim()
+        if (!url) {
+            root.spPlugin.showToast("请先在输入框填写要收藏的链接", "warning", "gdrive-preset-empty")
+            return
+        }
+        root.presetPanelVisible = true
+        for (var i = 0; i < root.savedLinks.length; i++) {
+            if (String(root.savedLinks[i].url) === url) {
+                presetPanel.openEditEditor(root.savedLinks[i], false)
+                root.spPlugin.showToast("该链接已存在，可直接修改名称", "normal", "gdrive-preset-exists")
+                return
+            }
+        }
+        presetPanel.openNewEditor(root.defaultPresetName(url), url)
+    }
+
+    function savePreset(id, name, url) {
+        var list = root.savedLinks.slice()
+        var now = Date.now()
+        if (id && id.length > 0) {
+            for (var i = 0; i < list.length; i++) {
+                if (String(list[i].id) === id) {
+                    list[i] = {
+                        "id": id,
+                        "name": String(name || "未命名链接"),
+                        "url": String(url),
+                        "updatedAt": now
+                    }
+                    root.persistSavedLinks(list)
+                    root.spPlugin.showToast("已更新预设：" + list[i].name, "success", "gdrive-preset-saved")
+                    return
+                }
+            }
+        }
+        list.unshift({
+            "id": "p-" + now + "-" + Math.floor(Math.random() * 1000),
+            "name": String(name || "未命名链接"),
+            "url": String(url),
+            "updatedAt": now
+        })
+        root.persistSavedLinks(list)
+        root.spPlugin.showToast("已收藏预设：" + String(name), "success", "gdrive-preset-saved")
+    }
+
+    function deletePreset(id) {
+        var next = root.savedLinks.filter(function(item) {
+            return item && String(item.id) !== String(id)
+        })
+        root.persistSavedLinks(next)
+        root.spPlugin.showToast("已删除预设", "normal", "gdrive-preset-deleted")
+    }
+
+    function pinPreset(id) {
+        var list = root.savedLinks.slice()
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && String(list[i].id) === String(id)) {
+                var item = list.splice(i, 1)[0]
+                list.unshift(item)
+                root.persistSavedLinks(list)
+                root.spPlugin.showToast("已置顶：" + String(item.name), "normal", "gdrive-preset-pinned")
+                return
+            }
+        }
+    }
+
+    function usePreset(url, autoParse) {
+        linkField.text = String(url || "")
+        if (autoParse)
+            root.parseLink()
     }
 
     function collectFolderFiles(folderRow) {
@@ -766,13 +1193,24 @@ PluginWorkspacePage {
         }
         root.spPlugin.log("开始下载选中项：文件 " + targets.length + " 个"
                           + (unresolved > 0 ? "；未解析子目录 " + unresolved + " 个" : ""))
-        root.resetBatch()
-        for (var j = 0; j < targets.length; j++)
-            root.startDownload(targets[j])
-        var message = "已加入下载队列 " + targets.length + " 个任务"
+        if (root.batchFinished())
+            root.resetBatch()
+        var addedCount = 0
+        for (var j = 0; j < targets.length; j++) {
+            if (root.enqueueDownload(targets[j], true))
+                addedCount++
+        }
+        root.refreshQueueTasks()
+        if (addedCount > 0 && root.autoOpenQueue)
+            root.queuePanelVisible = true
+        root.scheduleQueue()
+        var message = addedCount > 0
+            ? ("已加入下载队列 " + addedCount + " 个任务"
+               + (addedCount < targets.length ? "（跳过 " + (targets.length - addedCount) + " 个重复项）" : ""))
+            : "所选文件均已在下载队列中"
         if (unresolved > 0)
             message += "；另有 " + unresolved + " 个子目录未解析，需先进入解析"
-        root.spPlugin.showToast(message, unresolved > 0 ? "warning" : "success",
+        root.spPlugin.showToast(message, unresolved > 0 ? "warning" : (addedCount > 0 ? "success" : "normal"),
                                 "gdrive-download-queued")
     }
 
@@ -977,9 +1415,24 @@ PluginWorkspacePage {
         function onDownloadStarted(requestId, response) {
             var info = root.queueByRequest[String(requestId)]
             if (!info) {
-                info = {"key": "", "name": "下载任务", "directory": "",
-                        "taskId": "", "status": "submitted", "retries": 0}
+                info = {
+                    "uid": "q-" + (++root.queueSeq),
+                    "key": "",
+                    "name": "下载任务",
+                    "url": "",
+                    "directory": "",
+                    "requestId": String(requestId),
+                    "taskId": "",
+                    "status": "submitting",
+                    "receivedBytes": 0,
+                    "totalBytes": 0,
+                    "retries": 0,
+                    "errorText": "",
+                    "userPaused": false,
+                    "needsRetry": false
+                }
                 root.queueByRequest[String(requestId)] = info
+                root.queueTasks.push(info)
             }
             var taskId = ""
             if (response) {
@@ -990,14 +1443,24 @@ PluginWorkspacePage {
                 if (info.status !== "failed" && info.status !== "completed")
                     root.recordFailure(info.name)
                 info.status = "failed"
+                info.errorText = String(response.error || "任务创建失败")
+                root.refreshQueueTasks()
                 root.spPlugin.showToast("任务创建失败：" + String(info.name), "error", "gdrive-queue-fail")
                 root.updateBanner()
+                root.scheduleQueue()
                 return
             }
             if (taskId.length > 0) {
                 root.queueByTask[String(taskId)] = info
             }
-            info.status = "queued"
+            if (info.userPaused || root.globalPaused) {
+                info.status = "paused"
+                if (taskId.length > 0)
+                    root.spPlugin.controlDownload("pause", taskId, false)
+            } else {
+                info.status = "running"
+            }
+            root.refreshQueueTasks()
         }
 
         function onDownloadProgress(task) {
@@ -1010,11 +1473,25 @@ PluginWorkspacePage {
                 // 不能静默丢弃，否则用户永远等不到完成提示。
                 var fallbackName = String(task.displayName || task.fileName
                                           || task.name || "下载任务")
-                info = {"key": "", "name": fallbackName,
-                        "directory": String(task.directory || ""),
-                        "taskId": taskId, "status": "running", "retries": 0}
+                info = {
+                    "uid": "q-" + (++root.queueSeq),
+                    "key": "",
+                    "name": fallbackName,
+                    "url": String(task.url || ""),
+                    "directory": String(task.directory || ""),
+                    "requestId": "",
+                    "taskId": taskId,
+                    "status": "running",
+                    "receivedBytes": 0,
+                    "totalBytes": 0,
+                    "retries": 0,
+                    "errorText": "",
+                    "userPaused": false,
+                    "needsRetry": false
+                }
                 if (taskId.length > 0)
                     root.queueByTask[String(taskId)] = info
+                root.queueTasks.push(info)
                 if (root.batchTotal <= 0)
                     root.batchTotal = 1
                 root.spPlugin.log("下载进度任务未登记，已兜底跟踪：" + fallbackName
@@ -1023,7 +1500,11 @@ PluginWorkspacePage {
             var state = String(task.state || task.status || "")
             var bytesReceived = Number(task.receivedBytes || task.completedBytes || task.bytesReceived || 0)
             var bytesTotal = Number(task.totalBytes || task.total || 0)
+            info.receivedBytes = bytesReceived
+            if (bytesTotal > 0)
+                info.totalBytes = bytesTotal
             var isDone = /done|complete|finish|success/i.test(state)
+            var isPaused = /pause|suspend|hold/i.test(state)
             var isFailed = /fail|error|abort|interrupt|timeout/i.test(state)
             if (info.status === "completed" || info.status === "failed") {
                 // 幂等守卫：同一任务的重复完成事件不再重复计数、不再重复提示
@@ -1033,28 +1514,47 @@ PluginWorkspacePage {
             }
             if (isDone || (bytesTotal > 0 && bytesReceived >= bytesTotal)) {
                 info.status = "completed"
+                if (bytesTotal > 0)
+                    info.receivedBytes = Math.max(bytesReceived, bytesTotal)
                 root.finishedCount++
                 root.queuedCount = Math.max(0, root.queuedCount - 1)
                 root.completedList = root.completedList.concat([String(info.name)])
                 if (root.completionDirectory.length === 0
                         && info.directory && String(info.directory).length > 0)
                     root.completionDirectory = String(info.directory)
+                root.refreshQueueTasks()
                 root.updateBanner()
+                root.scheduleQueue()
+            } else if (isPaused) {
+                if (info.status !== "paused") {
+                    info.status = "paused"
+                    root.refreshQueueTasks()
+                    root.scheduleQueue()
+                } else {
+                    root.refreshQueueTasks()
+                }
             } else if (isFailed) {
-                if (root.autoRetry && info.retries < 5 && info.taskId.length > 0) {
+                if (root.autoRetry && info.retries < 5 && info.taskId.length > 0 && !info.userPaused) {
                     info.retries++
-                    info.status = "resuming"
+                    info.status = "running"
                     root.spPlugin.log("下载中断，自动续传 " + info.retries + "/5：" + String(info.name))
                     root.spPlugin.controlDownload("resume", info.taskId, false)
+                    root.refreshQueueTasks()
                 } else {
                     info.status = "failed"
+                    info.errorText = String(task.error || state || "下载失败")
                     root.recordFailure(info.name)
+                    root.refreshQueueTasks()
                     root.spPlugin.showToast("下载失败：" + String(info.name), "error", "gdrive-fail")
+                    root.updateBanner()
+                    root.scheduleQueue()
                 }
             } else {
-                if (info.status === "queued" || info.status === "submitted")
+                if (info.status === "queued" || info.status === "submitting")
                     root.queuedCount = Math.max(0, root.queuedCount - 1)
-                info.status = "running"
+                if (!info.userPaused)
+                    info.status = "running"
+                root.refreshQueueTasks()
             }
         }
 
@@ -1070,8 +1570,23 @@ PluginWorkspacePage {
 
         AppTextField {
             id: linkField
-            width: parent.width - routeButton.width - depthBox.width - parseButton.width - parent.spacing * 3
+            width: Math.max(PluginTheme.dp(100), parent.width - bookmarkButton.width - presetToggleButton.width
+                                                - routeButton.width - depthBox.width - parseButton.width
+                                                - parent.spacing * 5)
             placeholderText: "粘贴分享链接（文件或文件夹）"
+        }
+
+        AppButton {
+            id: bookmarkButton
+            text: "★ 收藏"
+            onClicked: root.bookmarkCurrentLink()
+        }
+
+        AppButton {
+            id: presetToggleButton
+            text: "预设" + (root.savedLinks.length > 0 ? " (" + root.savedLinks.length + ")" : "")
+            primary: root.presetPanelVisible
+            onClicked: root.presetPanelVisible = !root.presetPanelVisible
         }
 
         AppButton {
@@ -1184,6 +1699,47 @@ PluginWorkspacePage {
                 text: "选择"
                 onClicked: root.chooseDirectory()
             }
+        }
+
+        PresetLinksPanel {
+            id: presetPanel
+            width: parent.width
+            visible: root.presetPanelVisible
+            height: visible ? implicitHeight : 0
+            presets: root.savedLinks
+            onCloseRequested: root.presetPanelVisible = false
+            onSavePresetRequested: function(id, name, url) { root.savePreset(id, name, url) }
+            onDeletePresetRequested: function(id) { root.deletePreset(id) }
+            onPinPresetRequested: function(id) { root.pinPreset(id) }
+            onUsePresetRequested: function(url, autoParse) { root.usePreset(url, autoParse) }
+            onCopyTextRequested: function(text, msg) { root.copyText(text, msg) }
+        }
+
+        DownloadQueuePanel {
+            id: queuePanel
+            width: parent.width
+            visible: root.queuePanelVisible
+            height: visible ? implicitHeight : 0
+            tasks: root.queueTasks
+            maxConcurrent: root.maxConcurrentDownloads
+            globalPaused: root.globalPaused
+            autoOpenQueue: root.autoOpenQueue
+            autoRetry: root.autoRetry
+            onCloseRequested: root.queuePanelVisible = false
+            onPauseAllRequested: root.pauseAllTasks()
+            onResumeAllRequested: root.resumeAllTasks()
+            onRetryAllRequested: root.retryAllFailedTasks()
+            onClearCompletedRequested: root.clearCompletedTasks()
+            onClearAllRequested: root.clearAllTasks()
+            onMaxConcurrentUpdated: function(value) { root.setMaxConcurrent(value) }
+            onAutoOpenUpdated: function(enabled) { root.setAutoOpenQueue(enabled) }
+            onAutoRetryUpdated: function(enabled) { root.setAutoRetry(enabled) }
+            onPauseTaskRequested: function(uid) { root.pauseTask(uid) }
+            onResumeTaskRequested: function(uid) { root.resumeTask(uid) }
+            onRetryTaskRequested: function(uid) { root.retryTask(uid) }
+            onPrioritizeTaskRequested: function(uid) { root.prioritizeTask(uid) }
+            onRemoveTaskRequested: function(uid, removeFile) { root.removeTask(uid, removeFile) }
+            onCopyTextRequested: function(text, msg) { root.copyText(text, msg) }
         }
 
         AppGroupBox {
@@ -1426,10 +1982,25 @@ PluginWorkspacePage {
         }
     }
 
-    footerActions: AppButton {
-        text: "开始下载"
-        primary: true
-        enabled: root.requestId.length === 0 && root.driveRows.length > 0
-        onClicked: root.downloadSelected()
+    footerActions: Row {
+        spacing: root.sectionSpacing
+
+        AppButton {
+            text: {
+                var total = root.queueTasks ? root.queueTasks.length : 0
+                if (total <= 0)
+                    return "下载队列"
+                var active = root.activeDownloadCount()
+                return "下载队列 (" + active + "/" + total + ")"
+            }
+            onClicked: root.queuePanelVisible = !root.queuePanelVisible
+        }
+
+        AppButton {
+            text: "开始下载"
+            primary: true
+            enabled: root.requestId.length === 0 && root.driveRows.length > 0
+            onClicked: root.downloadSelected()
+        }
     }
 }
