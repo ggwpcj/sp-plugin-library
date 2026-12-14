@@ -184,6 +184,20 @@ SAULT : source_files=15（58142B）
 打包前备份: 分支 backup/v1.13-pre-v1.14-20261214
 ```
 
+```
+发布轮次  : v1.15（三态实心/空心/红色进度条、ListModel增量更新、滚轮上下滚动、断点续传不重下及四类筛选标签）✅ 2026-12 已完成
+版本      : v1.15
+包名      : sp-gdrive-downloader-v1.15.pkg
+sha256    : 508b15ac0dac661b177077ea7f8c1e685b38fa57745bd3eb6c1d068a4b99a7e6 ✅
+打包输出  : C:\SPdrive-buildw\pkg-v1.15-r2（新打包器，5项校验全过含plugin-api-capabilities）
+Release ID: 481289003（新建 Release，tag=v1.15）
+新asset ID: 878561426 ✅ HASH_MATCH=True
+SAULT : source_files=15（59390B）
+推送    : 源码 ec0d7f3（功能+清单）→ lists.yaml 落库与手册回填
+契约    : 插件API版本保持 1、最低SP版本保持 3.0-beta-1；未引入 API 1 之外的任何能力
+打包前备份: 分支 backup/v1.14-pre-v1.15-20261214
+```
+
 ---
 
 ## 一、SP 在线更新机制与校验契约（部署铁律）
@@ -363,3 +377,4 @@ git add -A; git commit -m "手册回填 vX.Y 发布数字（sha/Release/asset/PR
 - v1.12：修复预设列表关闭重开无法持久化保存的问题（改用 JSON 字符串 `savedLinksJson` 落盘），增强下载链路容错（未勾选仅高亮单文件时直接下载、空请求 ID 失败兜底、点击下载稳定切到队列页）——**已发布**（sha fdca6482，asset 878328726，Release 481229041）
 - v1.13：全面兼容宿主 `downloadStarted` / `downloadProgress` 的 snake_case 与嵌套字段（`received_bytes` / `completed_bytes` / `downloaded_bytes` / `total_bytes` / `progress` / `task_id`），修复队列进度条不动问题，线路调整为二级代理/一级代理——**已发布**（sha b980ffe9，asset 878406700，Release 481241774）
 - v1.14：根据 SP 实测诊断日志，修复 `PluginTheme.hoverBackground` 未定义导致的 `ui-runtime` QColor 报错刷屏——**已发布**（sha 962c5909，asset 878468644，Release 481263789）
+- v1.15：队列改用 `ListModel` 原地增量更新，移除「全部」仅保留「进行中 / 已暂停 / 已完成 / 失败」，实现未下载空心、下载中实时填充百分比、已完成实心满条、失败红色的直观进度条，支持断点续传跳过已完成不重复下载，并为队列与预设列表加入滚轮上下滚动——**已发布**（sha 508b15ac，asset 878561426，Release 481289003）
