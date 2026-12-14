@@ -99,6 +99,20 @@ SAULT : source_files=12（package-report.json：44558B）
 备注    : "打开下载目录"改用显示完整路径 + copyText 复制（SP 无打开资源管理器的 API，见 R-27）
 ```
 
+```
+发布轮次  : v1.9（统一下载队列管理面板 + 并发限制默认3可自定义 + 全局/单任务暂停恢复 + 常用链接预设列表与右键菜单）✅ 2026-12 已完成
+版本      : v1.9（用户明确要求升版并在 SP 在线更新测试）
+包名      : sp-gdrive-downloader-v1.9.pkg
+sha256    : 6fab7432e84bdb89c1c4e6276abb1b65271ceb0b277002826c25539355e3ca08 ✅
+打包输出  : C:\SPdrive-buildw\pkg-v1.9-r1（新打包器，5项校验全过含plugin-api-capabilities）
+Release ID: 481178846（新建 Release，tag=v1.9）
+新asset ID: 878125729 ✅ HASH_MATCH=True
+SAULT : source_files=14（含 ui/DownloadQueuePanel.qml、ui/PresetLinksPanel.qml，55294B）
+推送    : 源码 33ba68d（功能+清单）→ lists.yaml 落库与手册回填
+契约    : 插件API版本保持 1、最低SP版本保持 3.0-beta-1；未引入 API 1 之外的任何能力
+打包前备份: 分支 backup/v1.8-pre-v1.9-20261214
+```
+
 ---
 
 ## 一、SP 在线更新机制与校验契约（部署铁律）
@@ -272,3 +286,4 @@ git add -A; git commit -m "手册回填 vX.Y 发布数字（sha/Release/asset/PR
 - v1.7 第 1 轮：`open?id=` 分享链接自动识别文件/文件夹（probe_link 跟随 302 判定，R-23/F-15）——**已发布但被覆盖**（sha c6a1ab06 已作废；用户实测"能解析但下载失败"→ 根因是 confirm 页，见第 2 轮）
 - v1.7 第 2 轮：下载直链统一附加 `confirm=t`，修复加密/分卷压缩包下载到病毒扫描确认页 HTML（R-24/F-16）——**已发布**（sha 61ccff04，asset 602474065，PR #4 head 1e422d6 open，待上游合并）
 - v1.8：下载完成提示层（页脚常驻计数 + 批次结束完成横幅 + 一次汇总 toast + 复制目录路径/文件清单），并修复"完成无提示"的四个根因（R-25/R-26/R-27、F-17）——**已发布**（sha 4394c834，asset 611813042，Release 403453253，PR #4 head c085bf8 open，待上游合并）
+- v1.9：统一下载队列管理面板（关闭分散悬浮小窗，收拢进插件内嵌队列）、默认 3 并发 + 用户自定义设置、全局/单任务暂停恢复重试移除、常用链接预设列表（添加/改名/编辑/置顶/搜索/删除/右键菜单）——**已发布**（sha 6fab7432，asset 878125729，Release 481178846）
