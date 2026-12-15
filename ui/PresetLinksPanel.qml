@@ -8,13 +8,13 @@ Item {
     clip: true
 
     property var presets: []
-    property var groups: ["默认分组"]
-    property string activeGroup: "全部"
+    property var groups: []
+    property var expandedGroups: ({})
     property string searchQuery: ""
     property bool editorVisible: false
     property string editingId: "" // 空字符串表示新建
     property bool groupEditorVisible: false
-    property string editingGroupName: "" // 空字符串表示新建分组
+    property string editingGroupName: "" // 空字符串表示新建文件夹
     property var contextPreset: null
     property string contextGroup: ""
 
@@ -28,52 +28,111 @@ Item {
     signal deleteGroupRequested(string name)
     signal movePresetToGroupRequested(string id, string targetGroup)
 
-    onGroupsChanged: {
-        if (panel.activeGroup !== "全部" && (!panel.groups || panel.groups.indexOf(panel.activeGroup) < 0))
-            panel.activeGroup = "全部"
+    readonly property var folderSelectModel: {
+        var arr = ["根目录（不放文件夹）"]
+        var gs = panel.groups || []
+        for (var i = 0; i < gs.length; i++)
+            arr.push(String(gs[i]))
+        return arr
     }
 
-    readonly property var filteredPresets: {
+    readonly property var displayRows: {
         var list = panel.presets || []
+        var gs = panel.groups || []
         var q = String(panel.searchQuery || "").trim().toLowerCase()
-        var g = panel.activeGroup
-        return list.filter(function(item) {
-            if (!item) return false
-            var itemGroup = String(item.group || "默认分组")
-            if (g !== "全部" && itemGroup !== g)
-                return false
-            if (!q)
-                return true
+        var rows = []
+
+        function matches(item) {
+            if (!q) return true
             var n = String(item.name || "").toLowerCase()
             var u = String(item.url || "").toLowerCase()
-            return n.indexOf(q) >= 0 || u.indexOf(q) >= 0 || itemGroup.toLowerCase().indexOf(q) >= 0
-        })
-    }
-
-    function countInGroup(groupName) {
-        var list = panel.presets || []
-        if (groupName === "全部")
-            return list.length
-        var c = 0
-        for (var i = 0; i < list.length; i++) {
-            if (list[i] && String(list[i].group || "默认分组") === groupName)
-                c++
+            return n.indexOf(q) >= 0 || u.indexOf(q) >= 0
         }
-        return c
+
+        // 先展示各个文件夹及其子预设
+        for (var i = 0; i < gs.length; i++) {
+            var folderName = String(gs[i] || "")
+            if (!folderName) continue
+            var children = []
+            var totalInFolder = 0
+            for (var j = 0; j < list.length; j++) {
+                var item = list[j]
+                if (!item) continue
+                if (String(item.group || "") === folderName) {
+                    totalInFolder++
+                    if (matches(item))
+                        children.push(item)
+                }
+            }
+            var folderMatched = q && folderName.toLowerCase().indexOf(q) >= 0
+            if (q && !folderMatched && children.length === 0)
+                continue
+            var isExpanded = q ? true : (panel.expandedGroups[folderName] !== false)
+            rows.push({
+                "kind": "folder",
+                "name": folderName,
+                "count": totalInFolder,
+                "expanded": isExpanded,
+                "indented": false,
+                "preset": null
+            })
+            if (isExpanded) {
+                var showChildren = folderMatched && children.length === 0
+                    ? list.filter(function(it) { return it && String(it.group || "") === folderName })
+                    : children
+                for (var k = 0; k < showChildren.length; k++) {
+                    rows.push({
+                        "kind": "preset",
+                        "name": String(showChildren[k].name || "未命名"),
+                        "count": 0,
+                        "expanded": false,
+                        "indented": true,
+                        "preset": showChildren[k]
+                    })
+                }
+            }
+        }
+
+        // 再展示未放入任何文件夹的根目录预设
+        for (var r = 0; r < list.length; r++) {
+            var rootItem = list[r]
+            if (!rootItem) continue
+            var grp = String(rootItem.group || "")
+            if (grp.length === 0 && matches(rootItem)) {
+                rows.push({
+                    "kind": "preset",
+                    "name": String(rootItem.name || "未命名"),
+                    "count": 0,
+                    "expanded": false,
+                    "indented": false,
+                    "preset": rootItem
+                })
+            }
+        }
+
+        return rows
     }
 
-    function groupIndexOf(groupName) {
-        var gs = panel.groups || ["默认分组"]
-        var idx = gs.indexOf(String(groupName || "默认分组"))
-        return idx >= 0 ? idx : 0
+    function toggleFolder(folderName) {
+        var next = Object.assign({}, panel.expandedGroups)
+        var cur = (next[folderName] !== false)
+        next[folderName] = !cur
+        panel.expandedGroups = next
     }
 
-    function openNewEditor(defaultName, defaultUrl) {
+    function folderIndexOf(groupName) {
+        var g = String(groupName || "").trim()
+        if (!g) return 0
+        var gs = panel.groups || []
+        var idx = gs.indexOf(g)
+        return idx >= 0 ? (idx + 1) : 0
+    }
+
+    function openNewEditor(defaultName, defaultUrl, defaultGroup) {
         panel.editingId = ""
         nameInput.text = String(defaultName || "")
         urlInput.text = String(defaultUrl || "")
-        var targetGroup = (panel.activeGroup !== "全部") ? panel.activeGroup : "默认分组"
-        groupSelect.currentIndex = panel.groupIndexOf(targetGroup)
+        groupSelect.currentIndex = panel.folderIndexOf(defaultGroup || "")
         panel.groupEditorVisible = false
         panel.editorVisible = true
         if (String(defaultUrl || "").length > 0)
@@ -87,7 +146,7 @@ Item {
         panel.editingId = String(preset.id || "")
         nameInput.text = String(preset.name || "")
         urlInput.text = String(preset.url || "")
-        groupSelect.currentIndex = panel.groupIndexOf(String(preset.group || "默认分组"))
+        groupSelect.currentIndex = panel.folderIndexOf(String(preset.group || ""))
         panel.groupEditorVisible = false
         panel.editorVisible = true
         if (focusUrl)
@@ -105,8 +164,7 @@ Item {
     }
 
     function openRenameGroupEditor(groupName) {
-        if (!groupName || groupName === "全部" || groupName === "默认分组")
-            return
+        if (!groupName) return
         panel.editingGroupName = groupName
         groupNameInput.text = groupName
         panel.editorVisible = false
@@ -114,13 +172,14 @@ Item {
         groupNameInput.forceActiveFocus()
     }
 
-    function openGroupMenu(groupName, anchorItem, x, y) {
-        if (!groupName || groupName === "全部" || groupName === "默认分组")
-            return
-        panel.contextGroup = groupName
+    function openFolderMenu(folderName, anchorItem, x, y) {
+        if (!folderName) return
+        panel.contextGroup = folderName
         var actions = [
-            {"text": "重命名分组", "action": "rename-group"},
-            {"text": "删除分组（预设移回默认）", "action": "delete-group"}
+            {"text": "在此文件夹新建预设", "action": "add-in-folder"},
+            {"separator": true},
+            {"text": "重命名文件夹", "action": "rename-group"},
+            {"text": "删除文件夹（预设移至根目录）", "action": "delete-group"}
         ]
         groupMenu.openForActionsAtItem(actions, anchorItem, x, y)
     }
@@ -138,9 +197,14 @@ Item {
                 {"text": "置顶该预设", "action": "pin"},
                 {"text": "复制链接", "action": "copy"}
             ]
-            var curGroup = String(preset.group || "默认分组")
-            var gs = panel.groups || ["默认分组"]
+            var curGroup = String(preset.group || "")
+            var gs = panel.groups || []
             var addedMove = false
+            if (curGroup.length > 0) {
+                actions.push({"separator": true})
+                addedMove = true
+                actions.push({"text": "移至根目录", "action": "move-group:"})
+            }
             for (var i = 0; i < gs.length; i++) {
                 var target = String(gs[i] || "")
                 if (target && target !== curGroup) {
@@ -155,8 +219,8 @@ Item {
             actions.push({"text": "删除", "action": "delete"})
         } else {
             actions = [
-                {"text": "+ 新建预设", "action": "new-preset"},
-                {"text": "+ 新建分组", "action": "new-group"}
+                {"text": "+ 新建文件夹", "action": "new-group"},
+                {"text": "+ 新建预设", "action": "new-preset"}
             ]
         }
         presetMenu.openForActionsAtItem(actions, anchorItem, x, y)
@@ -186,68 +250,18 @@ Item {
 
             AppButton {
                 id: newGroupBtn
-                text: "+ 新建分组"
+                text: "+ 新建文件夹"
                 onClicked: panel.openNewGroupEditor()
             }
 
             AppButton {
                 id: addBtn
                 text: "+ 新建预设"
-                onClicked: panel.openNewEditor("", "")
+                onClicked: panel.openNewEditor("", "", "")
             }
         }
 
-        // 分组筛选与管理栏
-        Flow {
-            width: parent.width
-            spacing: PluginTheme.dp(4)
-
-            AppButton {
-                text: "全部 (" + panel.countInGroup("全部") + ")"
-                primary: panel.activeGroup === "全部"
-                onClicked: panel.activeGroup = "全部"
-            }
-
-            Repeater {
-                model: panel.groups || ["默认分组"]
-                delegate: Item {
-                    id: grpChip
-                    required property string modelData
-                    width: grpBtn.implicitWidth
-                    height: grpBtn.implicitHeight
-
-                    AppButton {
-                        id: grpBtn
-                        text: grpChip.modelData + " (" + panel.countInGroup(grpChip.modelData) + ")"
-                        primary: panel.activeGroup === grpChip.modelData
-                        onClicked: panel.activeGroup = grpChip.modelData
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        acceptedButtons: Qt.RightButton
-                        onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton)
-                                panel.openGroupMenu(grpChip.modelData, grpChip, mouse.x, mouse.y)
-                        }
-                    }
-                }
-            }
-
-            AppButton {
-                visible: panel.activeGroup !== "全部" && panel.activeGroup !== "默认分组"
-                text: "改组名"
-                onClicked: panel.openRenameGroupEditor(panel.activeGroup)
-            }
-
-            AppButton {
-                visible: panel.activeGroup !== "全部" && panel.activeGroup !== "默认分组"
-                text: "删此组"
-                onClicked: panel.deleteGroupRequested(panel.activeGroup)
-            }
-        }
-
-        // 新建 / 重命名分组表单
+        // 新建 / 重命名文件夹表单
         AppGroupBox {
             width: parent.width
             visible: panel.groupEditorVisible
@@ -259,8 +273,8 @@ Item {
 
                 Text {
                     text: panel.editingGroupName.length > 0
-                          ? ("重命名分组：" + panel.editingGroupName)
-                          : "新建分组"
+                          ? ("重命名文件夹：" + panel.editingGroupName)
+                          : "新建分组文件夹"
                     color: PluginTheme.text
                     font.family: PluginTheme.fontFamily
                     font.pixelSize: PluginTheme.smallFontSize
@@ -269,11 +283,11 @@ Item {
 
                 AppFormRow {
                     width: parent.width
-                    label: "组名"
+                    label: "名称"
                     AppTextField {
                         id: groupNameInput
                         anchors.fill: parent
-                        placeholderText: text.length === 0 ? "输入分组名称（如：工作资料、影视资源）" : ""
+                        placeholderText: text.length === 0 ? "输入文件夹名称（如：工作资料、影视资源）" : ""
                     }
                 }
 
@@ -282,20 +296,16 @@ Item {
                     spacing: PluginTheme.dp(6)
 
                     AppButton {
-                        text: "保存分组"
+                        text: "保存"
                         primary: true
                         onClicked: {
                             var val = String(groupNameInput.text || "").trim()
-                            if (!val || val === "全部")
+                            if (!val)
                                 return
                             if (panel.editingGroupName.length > 0) {
-                                var oldName = panel.editingGroupName
-                                panel.renameGroupRequested(oldName, val)
-                                if (panel.activeGroup === oldName)
-                                    panel.activeGroup = val
+                                panel.renameGroupRequested(panel.editingGroupName, val)
                             } else {
                                 panel.createGroupRequested(val)
-                                panel.activeGroup = val
                             }
                             panel.groupEditorVisible = false
                         }
@@ -349,11 +359,11 @@ Item {
 
                 AppFormRow {
                     width: parent.width
-                    label: "分组"
+                    label: "文件夹"
                     AppSelect {
                         id: groupSelect
                         anchors.fill: parent
-                        model: panel.groups || ["默认分组"]
+                        model: panel.folderSelectModel
                     }
                 }
 
@@ -371,9 +381,9 @@ Item {
                                 return
                             if (!n)
                                 n = "未命名链接"
-                            var gs = panel.groups || ["默认分组"]
+                            var gs = panel.groups || []
                             var gIdx = groupSelect.currentIndex
-                            var grp = (gIdx >= 0 && gIdx < gs.length) ? String(gs[gIdx]) : "默认分组"
+                            var grp = (gIdx > 0 && (gIdx - 1) < gs.length) ? String(gs[gIdx - 1]) : ""
                             panel.savePresetRequested(panel.editingId, n, u, grp)
                             panel.editorVisible = false
                         }
@@ -391,13 +401,13 @@ Item {
         AppTextField {
             id: searchField
             width: parent.width
-            visible: panel.presets && panel.presets.length > 0
+            visible: (panel.presets && panel.presets.length > 0) || (panel.groups && panel.groups.length > 0)
             height: visible ? PluginTheme.controlHeight : 0
-            placeholderText: text.length === 0 ? "搜索预设名称、链接或分组…" : ""
+            placeholderText: text.length === 0 ? "搜索预设名称、链接或文件夹…" : ""
             onTextChanged: panel.searchQuery = text
         }
 
-        // 预设列表（占满剩余全部高度）
+        // 预设文件夹 + 链接列表（占满剩余全部高度）
         Rectangle {
             id: listFrame
             width: parent.width
@@ -422,10 +432,10 @@ Item {
                 width: parent.width - PluginTheme.dp(16)
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                visible: panel.filteredPresets.length === 0
-                text: (panel.presets && panel.presets.length > 0)
-                      ? "当前分组或搜索条件下无预设"
-                      : "暂无保存的预设链接，可点击“+ 新建预设”或右键此处新建"
+                visible: panel.displayRows.length === 0
+                text: ((panel.presets && panel.presets.length > 0) || (panel.groups && panel.groups.length > 0))
+                      ? "没有匹配的预设或文件夹"
+                      : "暂无预设，可点击“+ 新建文件夹”或“+ 新建预设”，也可右键此处新建"
                 color: PluginTheme.mutedText
                 font.family: PluginTheme.fontFamily
                 font.pixelSize: PluginTheme.smallFontSize
@@ -441,7 +451,7 @@ Item {
                 interactive: true
                 flickableDirection: Flickable.VerticalFlick
                 boundsBehavior: Flickable.StopAtBounds
-                model: panel.filteredPresets
+                model: panel.displayRows
 
                 function scrollByWheel(distance) {
                     var limit = Math.max(0, contentHeight - height)
@@ -467,45 +477,150 @@ Item {
                 }
 
                 delegate: Rectangle {
-                    id: pRow
+                    id: rowItem
                     required property var modelData
                     required property int index
+                    readonly property bool isFolder: Boolean(modelData && modelData.kind === "folder")
+                    readonly property bool isIndented: Boolean(modelData && modelData.indented)
                     width: ListView.view ? ListView.view.width : 0
-                    height: pRowContent.implicitHeight + PluginTheme.dp(8)
+                    height: (isFolder ? folderRowContent.implicitHeight : presetRowContent.implicitHeight) + PluginTheme.dp(8)
                     radius: PluginTheme.dp(4)
-                    color: pMouse.containsMouse ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : "transparent"
+                    color: rowMouse.containsMouse ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : "transparent"
 
                     MouseArea {
-                        id: pMouse
+                        id: rowMouse
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton)
-                                panel.openPresetMenu(pRow.modelData, pRow, mouse.x, mouse.y)
+                            if (mouse.button === Qt.RightButton) {
+                                if (rowItem.isFolder)
+                                    panel.openFolderMenu(String(rowItem.modelData.name || ""), rowItem, mouse.x, mouse.y)
+                                else if (rowItem.modelData && rowItem.modelData.preset)
+                                    panel.openPresetMenu(rowItem.modelData.preset, rowItem, mouse.x, mouse.y)
+                            } else if (mouse.button === Qt.LeftButton && rowItem.isFolder) {
+                                panel.toggleFolder(String(rowItem.modelData.name || ""))
+                            }
                         }
                         onDoubleClicked: function(mouse) {
-                            if (mouse.button === Qt.LeftButton && pRow.modelData)
-                                panel.usePresetRequested(String(pRow.modelData.url || ""), true)
+                            if (mouse.button === Qt.LeftButton && !rowItem.isFolder
+                                    && rowItem.modelData && rowItem.modelData.preset) {
+                                panel.usePresetRequested(String(rowItem.modelData.preset.url || ""), true)
+                            }
                         }
                     }
 
+                    // 文件夹行
                     Row {
-                        id: pRowContent
+                        id: folderRowContent
+                        visible: rowItem.isFolder
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.margins: PluginTheme.dp(4)
                         spacing: PluginTheme.dp(6)
 
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: (rowItem.modelData && rowItem.modelData.expanded) ? "▾" : "▸"
+                            color: PluginTheme.mutedText
+                            font.family: PluginTheme.fontFamily
+                            font.pixelSize: PluginTheme.smallFontSize
+                        }
+
+                        // 文件夹图标
+                        Canvas {
+                            width: PluginTheme.dp(16)
+                            height: PluginTheme.dp(16)
+                            anchors.verticalCenter: parent.verticalCenter
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.fillStyle = "#F4B400"
+                                ctx.beginPath()
+                                ctx.moveTo(1, 3)
+                                ctx.lineTo(6, 3)
+                                ctx.lineTo(8, 5)
+                                ctx.lineTo(15, 5)
+                                ctx.lineTo(15, 13)
+                                ctx.lineTo(1, 13)
+                                ctx.closePath()
+                                ctx.fill()
+                            }
+                        }
+
+                        Text {
+                            width: Math.max(0, parent.width - PluginTheme.dp(36))
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: String((rowItem.modelData && rowItem.modelData.name) || "")
+                                  + " (" + Number((rowItem.modelData && rowItem.modelData.count) || 0) + ")"
+                            color: PluginTheme.text
+                            font.family: PluginTheme.fontFamily
+                            font.pixelSize: PluginTheme.smallFontSize
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    // 预设链接行（前面带谷歌网盘 Logo，右侧仅保留「解析」按钮）
+                    Row {
+                        id: presetRowContent
+                        visible: !rowItem.isFolder
+                        anchors.left: parent.left
+                        anchors.leftMargin: rowItem.isIndented ? PluginTheme.dp(20) : PluginTheme.dp(4)
+                        anchors.right: parent.right
+                        anchors.rightMargin: PluginTheme.dp(4)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: PluginTheme.dp(8)
+
+                        // 谷歌网盘三色三角 Logo
+                        Canvas {
+                            id: driveLogo
+                            width: PluginTheme.dp(18)
+                            height: PluginTheme.dp(18)
+                            anchors.verticalCenter: parent.verticalCenter
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                var w = width
+                                var h = height
+                                // 右侧黄色边
+                                ctx.fillStyle = "#FBBC05"
+                                ctx.beginPath()
+                                ctx.moveTo(w * 0.36, h * 0.12)
+                                ctx.lineTo(w * 0.64, h * 0.12)
+                                ctx.lineTo(w * 0.92, h * 0.62)
+                                ctx.lineTo(w * 0.64, h * 0.62)
+                                ctx.closePath()
+                                ctx.fill()
+                                // 底部蓝色条
+                                ctx.fillStyle = "#4285F4"
+                                ctx.beginPath()
+                                ctx.moveTo(w * 0.22, h * 0.62)
+                                ctx.lineTo(w * 0.92, h * 0.62)
+                                ctx.lineTo(w * 0.78, h * 0.88)
+                                ctx.lineTo(w * 0.08, h * 0.88)
+                                ctx.closePath()
+                                ctx.fill()
+                                // 左侧绿色边
+                                ctx.fillStyle = "#0F9D58"
+                                ctx.beginPath()
+                                ctx.moveTo(w * 0.36, h * 0.12)
+                                ctx.lineTo(w * 0.50, h * 0.37)
+                                ctx.lineTo(w * 0.22, h * 0.88)
+                                ctx.lineTo(w * 0.08, h * 0.62)
+                                ctx.closePath()
+                                ctx.fill()
+                            }
+                        }
+
                         Column {
-                            width: Math.max(0, parent.width - pActions.width - parent.spacing)
+                            width: Math.max(0, parent.width - driveLogo.width - parsePresetBtn.width - parent.spacing * 2)
                             spacing: PluginTheme.dp(2)
 
                             Text {
                                 width: parent.width
-                                text: "[" + String((pRow.modelData && pRow.modelData.group) || "默认分组") + "] "
-                                      + String((pRow.modelData && pRow.modelData.name) || "未命名")
+                                text: String((rowItem.modelData && rowItem.modelData.name) || "未命名")
                                 color: PluginTheme.text
                                 font.family: PluginTheme.fontFamily
                                 font.pixelSize: PluginTheme.smallFontSize
@@ -515,7 +630,7 @@ Item {
 
                             Text {
                                 width: parent.width
-                                text: String((pRow.modelData && pRow.modelData.url) || "")
+                                text: String((rowItem.modelData && rowItem.modelData.preset && rowItem.modelData.preset.url) || "")
                                 color: PluginTheme.mutedText
                                 font.family: PluginTheme.fontFamily
                                 font.pixelSize: PluginTheme.smallFontSize
@@ -523,24 +638,13 @@ Item {
                             }
                         }
 
-                        Row {
-                            id: pActions
+                        AppButton {
+                            id: parsePresetBtn
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: PluginTheme.dp(4)
-
-                            AppButton {
-                                text: "解析"
-                                onClicked: panel.usePresetRequested(String(pRow.modelData.url || ""), true)
-                            }
-
-                            AppButton {
-                                text: "改名"
-                                onClicked: panel.openEditEditor(pRow.modelData, false)
-                            }
-
-                            AppButton {
-                                text: "删除"
-                                onClicked: panel.deletePresetRequested(String(pRow.modelData.id || ""))
+                            text: "解析"
+                            onClicked: {
+                                if (rowItem.modelData && rowItem.modelData.preset)
+                                    panel.usePresetRequested(String(rowItem.modelData.preset.url || ""), true)
                             }
                         }
                     }
@@ -566,7 +670,7 @@ Item {
         id: presetMenu
         onActionTriggered: function(action) {
             if (action === "new-preset") {
-                panel.openNewEditor("", "")
+                panel.openNewEditor("", "", "")
                 return
             }
             if (action === "new-group") {
@@ -604,9 +708,10 @@ Item {
         id: groupMenu
         onActionTriggered: function(action) {
             var grp = panel.contextGroup
-            if (!grp || grp === "全部" || grp === "默认分组")
-                return
-            if (action === "rename-group") {
+            if (!grp) return
+            if (action === "add-in-folder") {
+                panel.openNewEditor("", "", grp)
+            } else if (action === "rename-group") {
                 panel.openRenameGroupEditor(grp)
             } else if (action === "delete-group") {
                 panel.deleteGroupRequested(grp)

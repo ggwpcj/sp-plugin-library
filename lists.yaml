@@ -1,8 +1,8 @@
 - name: SP-谷歌网盘下载
-  version: '1.16'
+  version: '1.17'
   api_version: 1
   minimum_sp_version: 3.0-beta-1
-  package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.16/sp-gdrive-downloader-v1.16.pkg
-  sha256: f01a05cbc3def73eea491dfe3e6f82a98b1e38271ffda1e4876194016e3cb9ab
+  package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.17/sp-gdrive-downloader-v1.17.pkg
+  sha256: ""
   author: ggwpcj
-  introduction: "谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、真实三态进度条与百分比、常用链接预设与右键菜单；本次 v1.16 新增：预设管理全面支持分组功能（新建分组、重命名分组、删除分组自动移回默认分组、按分组筛选统计、编辑/收藏时选择分组、右键菜单快速移动到目标分组，并持久化保存）。适用 Windows/Linux/Mac。"
+  introduction: "谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、真实三态进度条与百分比、常用链接预设与右键菜单；本次 v1.17 优化：重构预设管理为列表内「分组文件夹树」样式（去掉顶部全部与默认分组标签、去掉链接前默认分组前缀），每条预设前方展示谷歌网盘三色 Logo、右侧仅保留「解析」按钮，支持在列表内直接新建/展开/折叠/重命名/删除文件夹及右键移动预设。适用 Windows/Linux/Mac。"

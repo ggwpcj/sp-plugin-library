@@ -27,7 +27,7 @@ PluginWorkspacePage {
     property bool autoSwitchToQueue: root.spPlugin.get("autoSwitchToQueue", true) !== false
     property string activeTab: "list" // "list" | "presets" | "queue" | "settings"
     property var savedLinks: []
-    property var presetGroups: ["默认分组"]
+    property var presetGroups: []
     property int queuedCount: 0
     property int finishedCount: 0
     property int failedCount: 0
@@ -1053,11 +1053,11 @@ PluginWorkspacePage {
         if (typeof rawGroups === "string") {
             try { rawGroups = JSON.parse(rawGroups) } catch (e) { rawGroups = [] }
         }
-        var groups = ["默认分组"]
+        var groups = []
         if (rawGroups && typeof rawGroups.length === "number") {
             for (var g = 0; g < rawGroups.length; g++) {
                 var gn = String(rawGroups[g] || "").trim()
-                if (gn.length > 0 && groups.indexOf(gn) < 0)
+                if (gn.length > 0 && gn !== "默认分组" && gn !== "全部" && groups.indexOf(gn) < 0)
                     groups.push(gn)
             }
         }
@@ -1074,8 +1074,10 @@ PluginWorkspacePage {
         for (var i = 0; i < raw.length; i++) {
             var item = raw[i]
             if (item && item.url) {
-                var grp = String(item.group || "默认分组").trim() || "默认分组"
-                if (groups.indexOf(grp) < 0)
+                var grp = String(item.group || "").trim()
+                if (grp === "默认分组" || grp === "全部")
+                    grp = ""
+                if (grp.length > 0 && groups.indexOf(grp) < 0)
                     groups.push(grp)
                 clean.push({
                     "id": String(item.id || ("p-" + i + "-" + Date.now())),
@@ -1091,18 +1093,18 @@ PluginWorkspacePage {
     }
 
     function persistPresetGroups(groups) {
-        var clean = ["默认分组"]
+        var clean = []
         if (groups && typeof groups.length === "number") {
             for (var i = 0; i < groups.length; i++) {
                 var g = String(groups[i] || "").trim()
-                if (g.length > 0 && clean.indexOf(g) < 0)
+                if (g.length > 0 && g !== "默认分组" && g !== "全部" && clean.indexOf(g) < 0)
                     clean.push(g)
             }
         }
         root.presetGroups = clean
         var ok = root.spPlugin.set("savedGroupsJson", JSON.stringify(clean))
         if (!ok)
-            root.spPlugin.log("保存预设分组失败：spPlugin.set(savedGroupsJson) 返回 false")
+            root.spPlugin.log("保存预设文件夹失败：spPlugin.set(savedGroupsJson) 返回 false")
     }
 
     function persistSavedLinks(list) {
@@ -1110,7 +1112,9 @@ PluginWorkspacePage {
         for (var i = 0; i < list.length; i++) {
             var item = list[i]
             if (item && item.url) {
-                var grp = String(item.group || "默认分组").trim() || "默认分组"
+                var grp = String(item.group || "").trim()
+                if (grp === "默认分组" || grp === "全部")
+                    grp = ""
                 clean.push({
                     "id": String(item.id || ("p-" + i + "-" + Date.now())),
                     "name": String(item.name || "未命名链接"),
@@ -1130,18 +1134,18 @@ PluginWorkspacePage {
 
     function createPresetGroup(groupName) {
         var name = String(groupName || "").trim()
-        if (!name || name === "全部") {
-            root.spPlugin.showToast("请输入有效的分组名称", "warning", "gdrive-group-invalid")
+        if (!name || name === "全部" || name === "默认分组") {
+            root.spPlugin.showToast("请输入有效的文件夹名称", "warning", "gdrive-group-invalid")
             return
         }
         if (root.presetGroups.indexOf(name) >= 0) {
-            root.spPlugin.showToast("分组已存在：" + name, "warning", "gdrive-group-dup")
+            root.spPlugin.showToast("文件夹已存在：" + name, "warning", "gdrive-group-dup")
             return
         }
         var next = root.presetGroups.slice()
         next.push(name)
         root.persistPresetGroups(next)
-        root.spPlugin.showToast("已新建分组：" + name, "success", "gdrive-group-saved")
+        root.spPlugin.showToast("已新建文件夹：" + name, "success", "gdrive-group-saved")
     }
 
     function renamePresetGroup(oldName, newName) {
@@ -1149,12 +1153,12 @@ PluginWorkspacePage {
         var newVal = String(newName || "").trim()
         if (!oldVal || oldVal === "默认分组" || oldVal === "全部")
             return
-        if (!newVal || newVal === "全部") {
-            root.spPlugin.showToast("请输入有效的分组名称", "warning", "gdrive-group-invalid")
+        if (!newVal || newVal === "全部" || newVal === "默认分组") {
+            root.spPlugin.showToast("请输入有效的文件夹名称", "warning", "gdrive-group-invalid")
             return
         }
         if (oldVal !== newVal && root.presetGroups.indexOf(newVal) >= 0) {
-            root.spPlugin.showToast("分组已存在：" + newVal, "warning", "gdrive-group-dup")
+            root.spPlugin.showToast("文件夹已存在：" + newVal, "warning", "gdrive-group-dup")
             return
         }
         var groups = root.presetGroups.map(function(g) { return g === oldVal ? newVal : g })
@@ -1168,7 +1172,7 @@ PluginWorkspacePage {
             return item
         })
         root.persistSavedLinks(links)
-        root.spPlugin.showToast("已重命名分组：" + newVal, "success", "gdrive-group-saved")
+        root.spPlugin.showToast("已重命名文件夹：" + newVal, "success", "gdrive-group-saved")
     }
 
     function deletePresetGroup(groupName) {
@@ -1180,17 +1184,19 @@ PluginWorkspacePage {
         var links = root.savedLinks.map(function(item) {
             if (item && item.group === target) {
                 var copy = Object.assign({}, item)
-                copy.group = "默认分组"
+                copy.group = ""
                 return copy
             }
             return item
         })
         root.persistSavedLinks(links)
-        root.spPlugin.showToast("已删除分组，原有预设已移回默认分组", "normal", "gdrive-group-deleted")
+        root.spPlugin.showToast("已删除文件夹，原有预设已移至根目录", "normal", "gdrive-group-deleted")
     }
 
     function movePresetToGroup(presetId, targetGroup) {
-        var grp = String(targetGroup || "默认分组").trim() || "默认分组"
+        var grp = String(targetGroup || "").trim()
+        if (grp === "默认分组" || grp === "全部")
+            grp = ""
         var links = root.savedLinks.slice()
         for (var i = 0; i < links.length; i++) {
             if (links[i] && String(links[i].id) === String(presetId)) {
@@ -1199,7 +1205,8 @@ PluginWorkspacePage {
                 copy.updatedAt = Date.now()
                 links[i] = copy
                 root.persistSavedLinks(links)
-                root.spPlugin.showToast("已移动到分组：" + grp, "normal", "gdrive-preset-moved")
+                root.spPlugin.showToast(grp.length > 0 ? ("已移动到文件夹：" + grp) : "已移至根目录",
+                                        "normal", "gdrive-preset-moved")
                 return
             }
         }
@@ -1220,7 +1227,7 @@ PluginWorkspacePage {
         var url = String(linkField.text || "").trim()
         root.activeTab = "presets"
         if (!url) {
-            presetPanel.openNewEditor("", "")
+            presetPanel.openNewEditor("", "", "")
             root.spPlugin.showToast("请填写预设名称和网盘链接", "normal", "gdrive-preset-empty")
             return
         }
@@ -1231,15 +1238,15 @@ PluginWorkspacePage {
                 return
             }
         }
-        presetPanel.openNewEditor(root.defaultPresetName(url), url)
+        presetPanel.openNewEditor(root.defaultPresetName(url), url, "")
     }
 
     function savePreset(id, name, url, group) {
         var list = root.savedLinks.slice()
         var now = Date.now()
-        var grp = String(group || "默认分组").trim() || "默认分组"
-        if (root.presetGroups.indexOf(grp) < 0)
-            grp = "默认分组"
+        var grp = String(group || "").trim()
+        if (grp === "默认分组" || grp === "全部" || root.presetGroups.indexOf(grp) < 0)
+            grp = ""
         if (id && id.length > 0) {
             for (var i = 0; i < list.length; i++) {
                 if (String(list[i].id) === id) {
