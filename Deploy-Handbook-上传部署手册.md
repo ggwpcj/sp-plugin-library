@@ -193,9 +193,23 @@ sha256    : 508b15ac0dac661b177077ea7f8c1e685b38fa57745bd3eb6c1d068a4b99a7e6 ✅
 Release ID: 481289003（新建 Release，tag=v1.15）
 新asset ID: 878561426 ✅ HASH_MATCH=True
 SAULT : source_files=15（59390B）
-推送    : 源码 ec0d7f3（功能+清单）→ lists.yaml 落库与手册回填
+推送    : 源码 ec0d7f3（功能+清单）→ 6cfd6ac / f896ecc（lists.yaml 落库与引号修复）
 契约    : 插件API版本保持 1、最低SP版本保持 3.0-beta-1；未引入 API 1 之外的任何能力
 打包前备份: 分支 backup/v1.14-pre-v1.15-20261214
+```
+
+```
+发布轮次  : v1.16（预设管理新增分组管理：新建/改名/删除/按组筛选/右键移动/持久化）✅ 2026-12 已完成
+版本      : v1.16
+包名      : sp-gdrive-downloader-v1.16.pkg
+sha256    : f01a05cbc3def73eea491dfe3e6f82a98b1e38271ffda1e4876194016e3cb9ab ✅
+打包输出  : C:\SPdrive-buildw\pkg-v1.16-r1（新打包器，5项校验全过含plugin-api-capabilities）
+Release ID: 483143810（新建 Release，tag=v1.16）
+新asset ID: 884870877 ✅ HASH_MATCH=True
+SAULT : source_files=15（61438B）
+推送    : 源码 a7da9e2（功能+清单）→ lists.yaml 落库与手册回填
+契约    : 插件API版本保持 1、最低SP版本保持 3.0-beta-1；未引入 API 1 之外的任何能力
+打包前备份: 分支 backup/v1.15-pre-v1.16-20261215
 ```
 
 ---
@@ -378,3 +392,4 @@ git add -A; git commit -m "手册回填 vX.Y 发布数字（sha/Release/asset/PR
 - v1.13：全面兼容宿主 `downloadStarted` / `downloadProgress` 的 snake_case 与嵌套字段（`received_bytes` / `completed_bytes` / `downloaded_bytes` / `total_bytes` / `progress` / `task_id`），修复队列进度条不动问题，线路调整为二级代理/一级代理——**已发布**（sha b980ffe9，asset 878406700，Release 481241774）
 - v1.14：根据 SP 实测诊断日志，修复 `PluginTheme.hoverBackground` 未定义导致的 `ui-runtime` QColor 报错刷屏——**已发布**（sha 962c5909，asset 878468644，Release 481263789）
 - v1.15：队列改用 `ListModel` 原地增量更新，移除「全部」仅保留「进行中 / 已暂停 / 已完成 / 失败」，实现未下载空心、下载中实时填充百分比、已完成实心满条、失败红色的直观进度条，支持断点续传跳过已完成不重复下载，并为队列与预设列表加入滚轮上下滚动——**已发布**（sha 508b15ac，asset 878561426，Release 481289003）
+- v1.16：预设管理新增分组管理（新建分组、重命名、删除自动移回默认分组、按组筛选统计、编辑/收藏选组、右键移动到目标分组及持久化保存）——**已发布**（sha f01a05cb，asset 884870877，Release 483143810）
