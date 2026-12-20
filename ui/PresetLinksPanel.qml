@@ -6,6 +6,17 @@ import SP.Plugin 1.0
 Item {
     id: panel
     clip: true
+    focus: true
+
+    Keys.onPressed: function(event) {
+        if ((event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0 && event.key === Qt.Key_A) {
+            panel.selectAllPresets()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Escape && panel.selectedPresetIds.length > 0) {
+            panel.clearSelection()
+            event.accepted = true
+        }
+    }
 
     property var presets: []
     property var groups: []
@@ -36,6 +47,8 @@ Item {
 
     signal savePresetRequested(string id, string name, string url, string group)
     signal deletePresetRequested(string id)
+    signal deletePresetIdsRequested(var ids)
+    signal emptyFolderRequested(string name)
     signal pinPresetRequested(string id)
     signal usePresetRequested(string url, bool autoParse)
     signal copyTextRequested(string text, string toastMsg)
@@ -166,6 +179,50 @@ Item {
         panel.selectedPresetIds = selected
     }
 
+    function selectAllPresets() {
+        var rows = panel.displayRows || []
+        var ids = []
+        for (var i = 0; i < rows.length; i++) {
+            if (rows[i] && rows[i].kind === "preset" && rows[i].preset)
+                ids.push(String(rows[i].preset.id || ""))
+        }
+        panel.selectedPresetIds = ids
+        panel.selectionAnchorRow = ids.length > 0 ? 0 : -1
+    }
+
+    function selectFolderPresets(folderName) {
+        var target = String(folderName || "")
+        if (!target)
+            return
+        var next = Object.assign({}, panel.expandedGroups)
+        next[target] = true
+        panel.expandedGroups = next
+        var list = panel.presets || []
+        var ids = []
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && String(list[i].group || "") === target)
+                ids.push(String(list[i].id || ""))
+        }
+        panel.selectedPresetIds = ids
+        panel.selectionAnchorRow = -1
+    }
+
+    function clearSelection() {
+        panel.selectedPresetIds = []
+        panel.selectionAnchorRow = -1
+    }
+
+    function effectiveTargetIds(preset) {
+        if (!preset)
+            return panel.selectedPresetIds.slice()
+        var pid = String(preset.id || "")
+        if (panel.selectedPresetIds.length > 1 && panel.selectedPresetIds.indexOf(pid) >= 0)
+            return panel.selectedPresetIds.slice()
+        if (panel.selectedPresetIds.length > 0 && panel.selectedPresetIds.indexOf(pid) >= 0)
+            return panel.selectedPresetIds.slice()
+        return pid.length > 0 ? [pid] : []
+    }
+
     function moveSelectedToGroup(targetGroup) {
         if (panel.selectedPresetIds.length === 0)
             return
@@ -231,6 +288,8 @@ Item {
         panel.contextGroup = folderName
         var actions = [
             {"text": "在此文件夹新建预设", "action": "add-in-folder"},
+            {"text": "全选此文件夹内预设", "action": "select-folder-presets"},
+            {"text": "全部移出到根目录", "action": "empty-folder"},
             {"separator": true},
             {"text": "置顶文件夹", "action": "pin-group"},
             {"text": "文件夹上移", "action": "move-group-up"},
@@ -246,41 +305,53 @@ Item {
         panel.contextPreset = preset || null
         var actions = []
         if (preset) {
+            var targetIds = panel.effectiveTargetIds(preset)
+            var multiSuffix = targetIds.length > 1 ? ("（共 " + targetIds.length + " 项）") : ""
             actions = [
                 {"text": "填入并解析", "action": "use-parse"},
                 {"text": "仅填入输入框", "action": "fill-only"},
+                {"separator": true},
+                {"text": "全选预设", "action": "select-all"}
+            ]
+            if (panel.selectedPresetIds.length > 0)
+                actions.push({"text": "取消全选", "action": "clear-selection"})
+            actions = actions.concat([
                 {"separator": true},
                 {"text": "+ 新建文件夹", "action": "new-group"},
                 {"text": "重命名", "action": "rename"},
                 {"text": "编辑链接", "action": "edit"},
                 {"text": "置顶该预设", "action": "pin"},
                 {"text": "复制链接", "action": "copy"}
-            ]
+            ])
             var curGroup = String(preset.group || "")
             var gs = panel.groups || []
             var addedMove = false
-            if (curGroup.length > 0) {
+            if (curGroup.length > 0 || targetIds.length > 1) {
                 actions.push({"separator": true})
                 addedMove = true
-                actions.push({"text": "移至根目录", "action": "move-group:"})
+                actions.push({"text": "移至根目录" + multiSuffix, "action": "move-group:"})
             }
             for (var i = 0; i < gs.length; i++) {
                 var target = String(gs[i] || "")
-                if (target && target !== curGroup) {
+                if (target && (target !== curGroup || targetIds.length > 1)) {
                     if (!addedMove) {
                         actions.push({"separator": true})
                         addedMove = true
                     }
-                    actions.push({"text": "移动到：" + target, "action": "move-group:" + target})
+                    actions.push({"text": "移动到：" + target + multiSuffix, "action": "move-group:" + target})
                 }
             }
             actions.push({"separator": true})
-            actions.push({"text": "删除", "action": "delete"})
+            actions.push({"text": "删除" + multiSuffix, "action": "delete"})
         } else {
             actions = [
                 {"text": "+ 新建文件夹", "action": "new-group"},
-                {"text": "+ 新建预设", "action": "new-preset"}
+                {"text": "+ 新建预设", "action": "new-preset"},
+                {"separator": true},
+                {"text": "全选预设", "action": "select-all"}
             ]
+            if (panel.selectedPresetIds.length > 0)
+                actions.push({"text": "取消全选", "action": "clear-selection"})
         }
         presetMenu.openForActionsAtItem(actions, anchorItem, x, y)
     }
@@ -330,10 +401,53 @@ Item {
             width: parent.width
             height: Math.max(PluginTheme.dp(80), parent.height - y)
             color: "transparent"
-            border.color: PluginTheme.border
+            border.color: rootDropArea.containsDrag ? PluginTheme.primary : PluginTheme.border
             border.width: 1
             radius: PluginTheme.dp(4)
             clip: true
+
+            DropArea {
+                id: rootDropArea
+                anchors.fill: parent
+                keys: ["gdrive-preset"]
+                onDropped: function(drop) {
+                    var raw = String(drop.getDataAsString("text/plain") || "")
+                    var ids = raw ? raw.split(",").filter(function(s) { return s.length > 0 }) : []
+                    if (ids.length === 0 && dragProxy.dragIds.length > 0)
+                        ids = dragProxy.dragIds.slice()
+                    if (ids.length === 0)
+                        return
+                    panel.movePresetIdsToGroupRequested(ids, "")
+                    panel.clearSelection()
+                    drop.acceptProposedAction()
+                }
+            }
+
+            Rectangle {
+                id: dragProxy
+                property var dragIds: []
+                visible: false
+                z: 50
+                width: dragLabel.implicitWidth + PluginTheme.dp(16)
+                height: PluginTheme.dp(26)
+                radius: PluginTheme.dp(6)
+                color: PluginTheme.primary
+                Drag.active: visible
+                Drag.keys: ["gdrive-preset"]
+                Drag.mimeData: ({"text/plain": dragProxy.dragIds.join(",")})
+                Drag.hotSpot.x: width / 2
+                Drag.hotSpot.y: height / 2
+
+                Text {
+                    id: dragLabel
+                    anchors.centerIn: parent
+                    text: "移动 " + dragProxy.dragIds.length + " 个预设"
+                    color: "#FFFFFF"
+                    font.family: PluginTheme.fontFamily
+                    font.pixelSize: PluginTheme.smallFontSize
+                    font.bold: true
+                }
+            }
 
             MouseArea {
                 anchors.fill: parent
@@ -431,24 +545,42 @@ Item {
                         property point pressPosition: Qt.point(0, 0)
                         property bool dragging: false
                         onPressed: function(mouse) {
+                            panel.forceActiveFocus()
                             pressPosition = Qt.point(mouse.x, mouse.y)
                             dragging = false
                         }
                         onPositionChanged: function(mouse) {
-                            if (pressed && !rowItem.isFolder && !dragging
-                                    && Math.abs(mouse.x - pressPosition.x)
-                                       + Math.abs(mouse.y - pressPosition.y) >= PluginTheme.dp(10)) {
-                                dragging = true
-                                rowItem.dragging = true
+                            if (pressed && !rowItem.isFolder && rowItem.presetId.length > 0) {
+                                if (!dragging && Math.abs(mouse.x - pressPosition.x)
+                                        + Math.abs(mouse.y - pressPosition.y) >= PluginTheme.dp(10)) {
+                                    dragging = true
+                                    rowItem.dragging = true
+                                    var ids = panel.selectedPresetIds.indexOf(rowItem.presetId) >= 0
+                                            ? panel.selectedPresetIds.slice() : [rowItem.presetId]
+                                    dragProxy.dragIds = ids
+                                    dragProxy.visible = true
+                                }
+                                if (dragging) {
+                                    var pt = rowMouse.mapToItem(listFrame, mouse.x, mouse.y)
+                                    dragProxy.x = pt.x - dragProxy.width / 2
+                                    dragProxy.y = pt.y - dragProxy.height / 2
+                                }
                             }
                         }
                         onReleased: {
-                            Qt.callLater(function() {
-                                rowMouse.dragging = false
-                                rowItem.dragging = false
-                            })
+                            if (dragging) {
+                                dragProxy.Drag.drop()
+                                dragProxy.visible = false
+                                dragProxy.dragIds = []
+                            }
+                            dragging = false
+                            rowItem.dragging = false
                         }
                         onCanceled: {
+                            if (dragging) {
+                                dragProxy.visible = false
+                                dragProxy.dragIds = []
+                            }
                             dragging = false
                             rowItem.dragging = false
                         }
@@ -480,14 +612,14 @@ Item {
                         onExited: rowItem.dropHover = false
                         onDropped: function(drop) {
                             rowItem.dropHover = false
-                            var sourceId = String(drop.getDataAsString("text/plain") || "")
-                            if (!sourceId)
+                            var raw = String(drop.getDataAsString("text/plain") || "")
+                            var ids = raw ? raw.split(",").filter(function(s) { return s.length > 0 }) : []
+                            if (ids.length === 0 && dragProxy.dragIds.length > 0)
+                                ids = dragProxy.dragIds.slice()
+                            if (ids.length === 0)
                                 return
-                            var ids = panel.selectedPresetIds.indexOf(sourceId) >= 0
-                                    ? panel.selectedPresetIds.slice() : [sourceId]
                             panel.movePresetIdsToGroupRequested(ids, String(rowItem.modelData.name || ""))
-                            panel.selectedPresetIds = []
-                            panel.selectionAnchorRow = -1
+                            panel.clearSelection()
                             drop.acceptProposedAction()
                         }
                     }
@@ -812,13 +944,26 @@ Item {
                 panel.openNewGroupEditor()
                 return
             }
+            if (action === "select-all") {
+                panel.selectAllPresets()
+                return
+            }
+            if (action === "clear-selection") {
+                panel.clearSelection()
+                return
+            }
             var p = panel.contextPreset
             if (!p) return
             var pid = String(p.id || "")
             var purl = String(p.url || "")
+            var targetIds = panel.effectiveTargetIds(p)
             if (action.indexOf("move-group:") === 0) {
                 var targetGrp = action.slice("move-group:".length)
-                panel.movePresetToGroupRequested(pid, targetGrp)
+                if (targetIds.length > 1)
+                    panel.movePresetIdsToGroupRequested(targetIds, targetGrp)
+                else
+                    panel.movePresetToGroupRequested(pid, targetGrp)
+                panel.clearSelection()
                 return
             }
             if (action === "use-parse") {
@@ -834,7 +979,11 @@ Item {
             } else if (action === "copy") {
                 panel.copyTextRequested(purl, "已复制预设链接")
             } else if (action === "delete") {
-                panel.deletePresetRequested(pid)
+                if (targetIds.length > 1)
+                    panel.deletePresetIdsRequested(targetIds)
+                else
+                    panel.deletePresetRequested(pid)
+                panel.clearSelection()
             }
         }
     }
@@ -846,6 +995,11 @@ Item {
             if (!grp) return
             if (action === "add-in-folder") {
                 panel.openNewEditor("", "", grp)
+            } else if (action === "select-folder-presets") {
+                panel.selectFolderPresets(grp)
+            } else if (action === "empty-folder") {
+                panel.emptyFolderRequested(grp)
+                panel.clearSelection()
             } else if (action === "rename-group") {
                 panel.openRenameGroupEditor(grp)
             } else if (action === "delete-group") {

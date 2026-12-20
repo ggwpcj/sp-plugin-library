@@ -1294,6 +1294,42 @@ PluginWorkspacePage {
                                 "success", "gdrive-preset-moved")
     }
 
+    function deletePresets(presetIds) {
+        var ids = presetIds || []
+        var selected = ({})
+        for (var i = 0; i < ids.length; i++)
+            selected[String(ids[i])] = true
+        var next = root.savedLinks.filter(function(item) {
+            return item && !selected[String(item.id)]
+        })
+        var removed = root.savedLinks.length - next.length
+        if (removed <= 0)
+            return
+        if (!root.persistSavedLinks(next)) {
+            root.spPlugin.showToast("删除预设失败，请检查 SP 日志",
+                                    "error", "gdrive-preset-delete-save-failed")
+            return
+        }
+        root.spPlugin.showToast("已删除 " + removed + " 条预设", "normal", "gdrive-preset-deleted")
+    }
+
+    function emptyFolderPresets(folderName) {
+        var target = String(folderName || "").trim()
+        if (!target)
+            return
+        var ids = []
+        for (var i = 0; i < root.savedLinks.length; i++) {
+            var item = root.savedLinks[i]
+            if (item && String(item.group || "") === target)
+                ids.push(String(item.id))
+        }
+        if (ids.length === 0) {
+            root.spPlugin.showToast("该文件夹内暂无预设", "normal", "gdrive-preset-moved")
+            return
+        }
+        root.movePresetsToGroup(ids, "")
+    }
+
     function requestPresetImport() {
         root.presetImportPickerId = root.spPlugin.chooseFiles(
                     "导入预设", "", "JSON 文件 (*.json)")
@@ -2396,6 +2432,8 @@ PluginWorkspacePage {
                 groups: root.presetGroups
                 onSavePresetRequested: function(id, name, url, group) { root.savePreset(id, name, url, group) }
                 onDeletePresetRequested: function(id) { root.deletePreset(id) }
+                onDeletePresetIdsRequested: function(ids) { root.deletePresets(ids) }
+                onEmptyFolderRequested: function(name) { root.emptyFolderPresets(name) }
                 onPinPresetRequested: function(id) { root.pinPreset(id) }
                 onUsePresetRequested: function(url, autoParse) { root.usePreset(url, autoParse) }
                 onCopyTextRequested: function(text, msg) { root.copyText(text, msg) }
