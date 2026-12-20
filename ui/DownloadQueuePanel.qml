@@ -9,7 +9,7 @@ Item {
 
     property var tasks: []
     property bool globalPaused: false
-    property string filterMode: "active" // "active" | "paused" | "completed" | "failed" | "all"
+    property string filterMode: "all" // "active" | "paused" | "completed" | "failed" | "all"
     property var contextTask: null
 
     signal pauseAllRequested()
@@ -213,28 +213,6 @@ Item {
                 text: "清空全部"
                 enabled: panel.tasks && panel.tasks.length > 0
                 onClicked: panel.clearAllRequested()
-            }
-
-            AppSelect {
-                id: filterSelect
-                width: PluginTheme.dp(136)
-                height: PluginTheme.controlHeight
-                model: ["进行中", "已暂停", "已完成", "失败", "全部"]
-                Component.onCompleted: currentIndex = panel.filterIndex()
-                onActivated: function() {
-                    var modes = ["active", "paused", "completed", "failed", "all"]
-                    if (currentIndex >= 0 && currentIndex < modes.length)
-                        panel.filterMode = modes[currentIndex]
-                }
-            }
-        }
-
-        Connections {
-            target: panel
-            function onFilterModeChanged() {
-                var index = panel.filterIndex()
-                if (filterSelect.currentIndex !== index)
-                    filterSelect.currentIndex = index
             }
         }
 

@@ -250,6 +250,7 @@ Item {
                 {"text": "填入并解析", "action": "use-parse"},
                 {"text": "仅填入输入框", "action": "fill-only"},
                 {"separator": true},
+                {"text": "+ 新建文件夹", "action": "new-group"},
                 {"text": "重命名", "action": "rename"},
                 {"text": "编辑链接", "action": "edit"},
                 {"text": "置顶该预设", "action": "pin"},
@@ -288,29 +289,19 @@ Item {
         anchors.fill: parent
         spacing: PluginTheme.dp(6)
 
-        // 标题栏
+        // 顶部单排工具栏：搜索 + 预设+ / 导入 / 导出
         Row {
             width: parent.width
             height: PluginTheme.controlHeight
             spacing: PluginTheme.dp(6)
 
-            Text {
-                width: Math.max(0, parent.width - newGroupBtn.width - addBtn.width
-                                - importBtn.width - exportBtn.width - parent.spacing * 4)
+            AppTextField {
+                id: searchField
+                width: Math.max(PluginTheme.dp(100), parent.width - addBtn.width
+                                                    - importBtn.width - exportBtn.width - parent.spacing * 3)
                 height: PluginTheme.controlHeight
-                verticalAlignment: Text.AlignVCenter
-                text: "常用链接预设（" + (panel.presets ? panel.presets.length : 0) + "）"
-                color: PluginTheme.text
-                font.family: PluginTheme.fontFamily
-                font.pixelSize: PluginTheme.controlFontSize
-                font.bold: true
-                elide: Text.ElideRight
-            }
-
-            AppButton {
-                id: newGroupBtn
-                text: "文件夹+"
-                onClicked: panel.openNewGroupEditor()
+                placeholderText: text.length === 0 ? "搜索预设名称、链接或文件夹…" : ""
+                onTextChanged: panel.searchQuery = text
             }
 
             AppButton {
@@ -331,71 +322,6 @@ Item {
                 enabled: panel.presets && panel.presets.length > 0
                 onClicked: panel.exportPresetsRequested()
             }
-        }
-
-        Row {
-            width: parent.width
-            visible: panel.selectedPresetIds.length > 0
-            height: visible ? PluginTheme.controlHeight : 0
-            spacing: PluginTheme.dp(6)
-
-            Text {
-                width: PluginTheme.dp(58)
-                height: parent.height
-                verticalAlignment: Text.AlignVCenter
-                text: "已选 " + panel.selectedPresetIds.length
-                color: PluginTheme.text
-                font.family: PluginTheme.fontFamily
-                font.pixelSize: PluginTheme.smallFontSize
-            }
-
-            AppSelect {
-                id: selectedGroupSelect
-                width: Math.max(PluginTheme.dp(100), parent.width - moveSelectedBtn.width
-                                - clearSelectionBtn.width - PluginTheme.dp(70) - parent.spacing * 3)
-                height: parent.height
-                model: panel.folderSelectModel
-            }
-
-            AppButton {
-                id: moveSelectedBtn
-                text: "移动"
-                onClicked: {
-                    var groups = panel.groups || []
-                    var index = selectedGroupSelect.currentIndex
-                    var target = index > 0 && index - 1 < groups.length
-                            ? String(groups[index - 1]) : ""
-                    panel.moveSelectedToGroup(target)
-                }
-            }
-
-            AppButton {
-                id: clearSelectionBtn
-                text: "清除"
-                onClicked: {
-                    panel.selectedPresetIds = []
-                    panel.selectionAnchorRow = -1
-                }
-            }
-        }
-
-        AppTextField {
-            id: searchField
-            width: parent.width
-            visible: (panel.presets && panel.presets.length > 0) || (panel.groups && panel.groups.length > 0)
-            height: visible ? PluginTheme.controlHeight : 0
-            placeholderText: text.length === 0 ? "搜索预设名称、链接或文件夹…" : ""
-            onTextChanged: panel.searchQuery = text
-        }
-
-        Text {
-            width: parent.width
-            height: PluginTheme.smallFontSize + PluginTheme.dp(4)
-            text: "单击单选，Ctrl/Shift 多选；拖动预设到文件夹可移动"
-            color: PluginTheme.mutedText
-            font.family: PluginTheme.fontFamily
-            font.pixelSize: PluginTheme.smallFontSize
-            elide: Text.ElideRight
         }
 
         // 预设文件夹 + 链接列表（占满剩余全部高度）
@@ -737,7 +663,7 @@ Item {
 
         Rectangle {
             id: editorCard
-            width: Math.min(parent.width - PluginTheme.dp(32), PluginTheme.dp(520))
+            width: Math.min(parent.width - PluginTheme.dp(32), PluginTheme.dp(320))
             height: Math.min(parent.height - PluginTheme.dp(24),
                              editorContent.implicitHeight + PluginTheme.dp(32))
             anchors.centerIn: parent

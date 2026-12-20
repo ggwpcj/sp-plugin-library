@@ -112,6 +112,8 @@ PluginWorkspacePage {
     }
 
     function downloadStatusText() {
+        if (root.activeTab === "presets")
+            return "常用链接预设 (" + (root.savedLinks ? root.savedLinks.length : 0) + ")"
         var total = root.queueTasks ? root.queueTasks.length : 0
         if (total <= 0 && root.batchTotal <= 0)
             return "就绪"

@@ -1,8 +1,8 @@
 - name: SP-谷歌网盘下载
-  version: '1.18'
+  version: '1.19'
   api_version: 1
   minimum_sp_version: 3.0-beta-1
-  package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.18/sp-gdrive-downloader-v1.18.pkg
-  sha256: 8f3ab1b12a1323598b6fc711f13ed27efe8415bb6581cb907d745ba7fb42dd87
+  package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.19/sp-gdrive-downloader-v1.19.pkg
+  sha256: ""
   author: ggwpcj
-  introduction: "谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、真实三态进度条与百分比、常用链接预设与右键菜单；本次 v1.18 优化：预设管理改用圆角独立弹窗，支持预设单选/多选、整行颜色高亮、拖放分组、分组默认折叠并置顶/上下排序，支持预设 JSON 导入合并与导出；下载队列操作筛选合并为单排，队列统计与并发上限移至页脚。适用 Windows/Linux/Mac。"
+  introduction: "谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、真实三态进度条与百分比、常用链接预设与右键菜单；本次 v1.19 优化：收窄预设新建/编辑独立弹窗、去掉多余提示文字与顶部「文件夹+」及「根目录/移动/清除」工具栏（新建分组全部收进右键菜单）、将「常用链接预设 (N)」移至底部状态栏显示、双击预设直接跳转网盘列表开始解析，并去掉下载队列的「进行中」状态下拉菜单。适用 Windows/Linux/Mac。"
