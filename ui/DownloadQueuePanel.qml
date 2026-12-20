@@ -8,12 +8,10 @@ Item {
     clip: true
 
     property var tasks: []
-    property int maxConcurrent: 3
     property bool globalPaused: false
-    property string filterMode: "active" // "active" | "paused" | "completed" | "failed"
+    property string filterMode: "active" // "active" | "paused" | "completed" | "failed" | "all"
     property var contextTask: null
 
-    signal openSettingsRequested()
     signal pauseAllRequested()
     signal resumeAllRequested()
     signal retryAllRequested()
@@ -30,6 +28,8 @@ Item {
         var list = panel.tasks || []
         return list.filter(function(item) {
             if (!item) return false
+            if (panel.filterMode === "all")
+                return true
             if (panel.filterMode === "active")
                 return item.status === "running" || item.status === "submitting" || item.status === "queued"
             if (panel.filterMode === "paused")
@@ -104,6 +104,19 @@ Item {
         return c
     }
 
+    function shouldResumeAll() {
+        return panel.globalPaused
+                || panel.countByStatus(function(t) { return t.status === "paused" }) > 0
+                || (panel.countByStatus(function(t) {
+                    return t.status === "running" || t.status === "submitting"
+                }) === 0)
+    }
+
+    function filterIndex() {
+        var modes = ["active", "paused", "completed", "failed", "all"]
+        return Math.max(0, modes.indexOf(panel.filterMode))
+    }
+
     function formatBytes(bytes) {
         var n = Number(bytes || 0)
         if (!(n > 0)) return "0 B"
@@ -165,63 +178,23 @@ Item {
         anchors.fill: parent
         spacing: PluginTheme.dp(6)
 
-        // 顶部标题与全局统计
-        Row {
-            width: parent.width
-            spacing: PluginTheme.dp(8)
-
-            Text {
-                width: Math.max(0, parent.width - settingsLinkBtn.width - parent.spacing)
-                height: PluginTheme.controlHeight
-                verticalAlignment: Text.AlignVCenter
-                text: {
-                    var running = panel.countByStatus(function(t) { return t.status === "running" || t.status === "submitting" })
-                    var queued = panel.countByStatus(function(t) { return t.status === "queued" })
-                    var paused = panel.countByStatus(function(t) { return t.status === "paused" })
-                    var done = panel.countByStatus(function(t) { return t.status === "completed" })
-                    var fail = panel.countByStatus(function(t) { return t.status === "failed" })
-                    var parts = ["下载队列（" + (panel.tasks ? panel.tasks.length : 0) + "）"]
-                    if (panel.globalPaused) parts.push("已全局暂停")
-                    parts.push("下载中 " + running)
-                    if (queued > 0) parts.push("排队 " + queued)
-                    if (paused > 0) parts.push("暂停 " + paused)
-                    if (done > 0) parts.push("完成 " + done)
-                    if (fail > 0) parts.push("失败 " + fail)
-                    return parts.join(" · ")
-                }
-                color: PluginTheme.text
-                font.family: PluginTheme.fontFamily
-                font.pixelSize: PluginTheme.controlFontSize
-                font.bold: true
-                elide: Text.ElideRight
-            }
-
-            AppButton {
-                id: settingsLinkBtn
-                text: "并发上限 " + panel.maxConcurrent + " 个"
-                onClicked: panel.openSettingsRequested()
-            }
-        }
-
-        // 全局控制按钮
+        // 全局操作与状态筛选合并为一排
         Flow {
             width: parent.width
             spacing: PluginTheme.dp(6)
 
             AppButton {
-                text: "全部开始/继续"
+                text: panel.shouldResumeAll() ? "全部开始/继续" : "全部暂停"
                 enabled: panel.countByStatus(function(t) {
-                    return t.status === "paused" || t.status === "queued"
-                }) > 0 || panel.globalPaused
-                onClicked: panel.resumeAllRequested()
-            }
-
-            AppButton {
-                text: "全部暂停"
-                enabled: panel.countByStatus(function(t) {
-                    return t.status === "running" || t.status === "submitting" || t.status === "queued"
-                }) > 0 && !panel.globalPaused
-                onClicked: panel.pauseAllRequested()
+                    return t.status === "running" || t.status === "submitting"
+                            || t.status === "queued" || t.status === "paused"
+                }) > 0
+                onClicked: {
+                    if (panel.shouldResumeAll())
+                        panel.resumeAllRequested()
+                    else
+                        panel.pauseAllRequested()
+                }
             }
 
             AppButton {
@@ -241,26 +214,27 @@ Item {
                 enabled: panel.tasks && panel.tasks.length > 0
                 onClicked: panel.clearAllRequested()
             }
+
+            AppSelect {
+                id: filterSelect
+                width: PluginTheme.dp(136)
+                height: PluginTheme.controlHeight
+                model: ["进行中", "已暂停", "已完成", "失败", "全部"]
+                Component.onCompleted: currentIndex = panel.filterIndex()
+                onActivated: function() {
+                    var modes = ["active", "paused", "completed", "failed", "all"]
+                    if (currentIndex >= 0 && currentIndex < modes.length)
+                        panel.filterMode = modes[currentIndex]
+                }
+            }
         }
 
-        // 状态筛选条（仅保留：进行中 / 已暂停 / 已完成 / 失败）
-        Row {
-            width: parent.width
-            spacing: PluginTheme.dp(4)
-
-            Repeater {
-                model: [
-                    {"key": "active", "label": "进行中"},
-                    {"key": "paused", "label": "已暂停"},
-                    {"key": "completed", "label": "已完成"},
-                    {"key": "failed", "label": "失败"}
-                ]
-                delegate: AppButton {
-                    required property var modelData
-                    text: modelData.label
-                    primary: panel.filterMode === modelData.key
-                    onClicked: panel.filterMode = modelData.key
-                }
+        Connections {
+            target: panel
+            function onFilterModeChanged() {
+                var index = panel.filterIndex()
+                if (filterSelect.currentIndex !== index)
+                    filterSelect.currentIndex = index
             }
         }
 

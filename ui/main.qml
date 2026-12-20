@@ -57,12 +57,18 @@ PluginWorkspacePage {
     property int sizeCompleted: 0
     property int sizeTotal: 0
     property int sizeResolved: 0
+    property string presetImportPickerId: ""
+    property string presetExportPickerId: ""
+    property string presetIoRequestId: ""
+    property string presetIoMethod: ""
     readonly property real actionButtonWidth: parseButton.minWidth
     readonly property int batchRunning: Math.max(0, root.batchTotal
                                                  - root.finishedCount
                                                  - root.failedCount)
-    statusText: root.activityText.length > 0 ? root.activityText
-                                            : root.downloadStatusText()
+    statusText: root.activeTab === "queue"
+                ? "下载队列 · " + root.downloadStatusText()
+                : (root.activityText.length > 0 ? root.activityText
+                                                : root.downloadStatusText())
 
     TextMetrics {
         id: depthOptionMetrics
@@ -1105,6 +1111,7 @@ PluginWorkspacePage {
         var ok = root.spPlugin.set("savedGroupsJson", JSON.stringify(clean))
         if (!ok)
             root.spPlugin.log("保存预设文件夹失败：spPlugin.set(savedGroupsJson) 返回 false")
+        return ok
     }
 
     function persistSavedLinks(list) {
@@ -1127,9 +1134,12 @@ PluginWorkspacePage {
         root.savedLinks = clean
         var payload = JSON.stringify(clean)
         var okJson = root.spPlugin.set("savedLinksJson", payload)
-        root.spPlugin.set("savedLinks", payload)
+        var okLegacy = root.spPlugin.set("savedLinks", payload)
         if (!okJson)
             root.spPlugin.log("保存预设失败：spPlugin.set(savedLinksJson) 返回 false")
+        if (!okLegacy)
+            root.spPlugin.log("保存预设兼容数据失败：spPlugin.set(savedLinks) 返回 false")
+        return okJson
     }
 
     function createPresetGroup(groupName) {
@@ -1143,9 +1153,29 @@ PluginWorkspacePage {
             return
         }
         var next = root.presetGroups.slice()
-        next.push(name)
-        root.persistPresetGroups(next)
+        next.unshift(name)
+        if (!root.persistPresetGroups(next)) {
+            root.spPlugin.showToast("文件夹已创建，但保存失败，请检查 SP 日志", "error", "gdrive-group-save-failed")
+            return
+        }
         root.spPlugin.showToast("已新建文件夹：" + name, "success", "gdrive-group-saved")
+    }
+
+    function reorderPresetGroup(groupName, direction) {
+        var name = String(groupName || "")
+        var groups = root.presetGroups.slice()
+        var index = groups.indexOf(name)
+        if (index < 0)
+            return
+        var target = direction === "top" ? 0
+                : direction === "up" ? Math.max(0, index - 1)
+                                     : Math.min(groups.length - 1, index + 1)
+        if (target === index)
+            return
+        var moved = groups.splice(index, 1)[0]
+        groups.splice(target, 0, moved)
+        if (!root.persistPresetGroups(groups))
+            root.spPlugin.showToast("文件夹顺序保存失败，请检查 SP 日志", "error", "gdrive-group-order-failed")
     }
 
     function renamePresetGroup(oldName, newName) {
@@ -1162,7 +1192,7 @@ PluginWorkspacePage {
             return
         }
         var groups = root.presetGroups.map(function(g) { return g === oldVal ? newVal : g })
-        root.persistPresetGroups(groups)
+        var groupsSaved = root.persistPresetGroups(groups)
         var links = root.savedLinks.map(function(item) {
             if (item && item.group === oldVal) {
                 var copy = Object.assign({}, item)
@@ -1171,7 +1201,12 @@ PluginWorkspacePage {
             }
             return item
         })
-        root.persistSavedLinks(links)
+        var linksSaved = root.persistSavedLinks(links)
+        if (!groupsSaved || !linksSaved) {
+            root.spPlugin.showToast("文件夹已重命名，但配置保存失败，请检查 SP 日志",
+                                    "error", "gdrive-group-rename-save-failed")
+            return
+        }
         root.spPlugin.showToast("已重命名文件夹：" + newVal, "success", "gdrive-group-saved")
     }
 
@@ -1180,7 +1215,7 @@ PluginWorkspacePage {
         if (!target || target === "默认分组" || target === "全部")
             return
         var groups = root.presetGroups.filter(function(g) { return g !== target })
-        root.persistPresetGroups(groups)
+        var groupsSaved = root.persistPresetGroups(groups)
         var links = root.savedLinks.map(function(item) {
             if (item && item.group === target) {
                 var copy = Object.assign({}, item)
@@ -1189,7 +1224,12 @@ PluginWorkspacePage {
             }
             return item
         })
-        root.persistSavedLinks(links)
+        var linksSaved = root.persistSavedLinks(links)
+        if (!groupsSaved || !linksSaved) {
+            root.spPlugin.showToast("文件夹已删除，但配置保存失败，请检查 SP 日志",
+                                    "error", "gdrive-group-delete-save-failed")
+            return
+        }
         root.spPlugin.showToast("已删除文件夹，原有预设已移至根目录", "normal", "gdrive-group-deleted")
     }
 
@@ -1204,12 +1244,137 @@ PluginWorkspacePage {
                 copy.group = grp
                 copy.updatedAt = Date.now()
                 links[i] = copy
-                root.persistSavedLinks(links)
+                if (!root.persistSavedLinks(links)) {
+                    root.spPlugin.showToast("预设已移动，但保存失败，请检查 SP 日志",
+                                            "error", "gdrive-preset-move-save-failed")
+                    return
+                }
                 root.spPlugin.showToast(grp.length > 0 ? ("已移动到文件夹：" + grp) : "已移至根目录",
                                         "normal", "gdrive-preset-moved")
                 return
             }
         }
+    }
+
+    function movePresetsToGroup(presetIds, targetGroup) {
+        var ids = presetIds || []
+        var grp = String(targetGroup || "").trim()
+        if (grp === "默认分组" || grp === "全部")
+            grp = ""
+        if (grp.length > 0 && root.presetGroups.indexOf(grp) < 0) {
+            root.spPlugin.showToast("目标文件夹不存在：" + grp, "warning", "gdrive-preset-move-invalid")
+            return
+        }
+        var selected = ({})
+        for (var i = 0; i < ids.length; i++)
+            selected[String(ids[i])] = true
+        var moved = 0
+        var links = root.savedLinks.map(function(item) {
+            if (!item || !selected[String(item.id)] || String(item.group || "") === grp)
+                return item
+            var copy = Object.assign({}, item)
+            copy.group = grp
+            copy.updatedAt = Date.now()
+            moved++
+            return copy
+        })
+        if (moved <= 0) {
+            root.spPlugin.showToast("所选预设已在目标位置", "normal", "gdrive-preset-moved")
+            return
+        }
+        if (!root.persistSavedLinks(links)) {
+            root.spPlugin.showToast("所选预设已移动，但保存失败，请检查 SP 日志",
+                                    "error", "gdrive-preset-move-save-failed")
+            return
+        }
+        root.spPlugin.showToast("已移动 " + moved + " 条预设" +
+                                (grp.length > 0 ? "到文件夹：" + grp : "到根目录"),
+                                "success", "gdrive-preset-moved")
+    }
+
+    function requestPresetImport() {
+        root.presetImportPickerId = root.spPlugin.chooseFiles(
+                    "导入预设", "", "JSON 文件 (*.json)")
+        if (!root.presetImportPickerId)
+            root.spPlugin.showToast("无法打开预设文件选择器", "error", "gdrive-preset-import-picker")
+    }
+
+    function requestPresetExport() {
+        root.presetExportPickerId = root.spPlugin.chooseDirectory("选择预设导出位置", "")
+        if (!root.presetExportPickerId)
+            root.spPlugin.showToast("无法打开预设导出目录选择器", "error", "gdrive-preset-export-picker")
+    }
+
+    function startPresetIo(method, params) {
+        if (root.presetIoRequestId.length > 0) {
+            root.spPlugin.showToast("预设导入或导出正在进行，请稍候", "warning", "gdrive-preset-io-busy")
+            return
+        }
+        root.presetIoMethod = method
+        root.presetIoRequestId = root.spPlugin.call(method, params, 60000)
+        if (!root.presetIoRequestId) {
+            root.presetIoMethod = ""
+            root.spPlugin.showToast("无法启动预设" + (method === "export_presets" ? "导出" : "导入"),
+                                    "error", "gdrive-preset-io-start")
+        }
+    }
+
+    function mergeImportedPresets(result) {
+        var incomingGroups = result && Array.isArray(result.groups) ? result.groups : []
+        var incomingPresets = result && Array.isArray(result.presets) ? result.presets : []
+        var groups = root.presetGroups.slice()
+        var groupSet = Object.create(null)
+        for (var i = 0; i < groups.length; i++)
+            groupSet[String(groups[i])] = true
+        var addedGroups = 0
+        for (var g = 0; g < incomingGroups.length; g++) {
+            var groupName = String(incomingGroups[g] || "").trim()
+            if (!groupName || groupName === "全部" || groupName === "默认分组" || groupSet[groupName])
+                continue
+            groups.push(groupName)
+            groupSet[groupName] = true
+            addedGroups++
+        }
+
+        var links = root.savedLinks.slice()
+        var urls = Object.create(null)
+        for (var j = 0; j < links.length; j++)
+            if (links[j] && links[j].url)
+                urls[String(links[j].url)] = true
+        var addedPresets = 0
+        var skippedPresets = 0
+        for (var p = 0; p < incomingPresets.length; p++) {
+            var source = incomingPresets[p]
+            var url = String((source && source.url) || "").trim()
+            if (!url || url.length > 4096 || urls[url]) {
+                skippedPresets++
+                continue
+            }
+            var group = String((source && source.group) || "").trim()
+            if (!groupSet[group])
+                group = ""
+            var now = Date.now()
+            links.push({
+                "id": "p-import-" + now + "-" + p + "-" + Math.floor(Math.random() * 1000000),
+                "name": String((source && source.name) || "未命名链接").trim().slice(0, 512) || "未命名链接",
+                "url": url,
+                "group": group,
+                "updatedAt": now
+            })
+            urls[url] = true
+            addedPresets++
+        }
+        var groupsSaved = addedGroups === 0 || root.persistPresetGroups(groups)
+        var presetsSaved = addedPresets === 0 || root.persistSavedLinks(links)
+        if (!groupsSaved || !presetsSaved) {
+            root.spPlugin.showToast("预设已合并到当前页面，但配置保存失败，请检查 SP 日志",
+                                    "error", "gdrive-preset-import-save-failed")
+            return
+        }
+        root.spPlugin.showToast("导入完成：新增 " + addedGroups + " 个文件夹、"
+                                + addedPresets + " 条预设；重复或无效链接跳过 "
+                                + skippedPresets + " 条",
+                                "success", "gdrive-preset-import-done")
     }
 
     function defaultPresetName(url) {
@@ -1471,6 +1636,24 @@ PluginWorkspacePage {
         }
 
         function onBackendFinished(requestId, method, response) {
+            if (requestId === root.presetIoRequestId) {
+                var ioMethod = root.presetIoMethod
+                root.presetIoRequestId = ""
+                root.presetIoMethod = ""
+                if (!response.ok) {
+                    root.spPlugin.showToast(String(response.error || "预设文件操作失败"),
+                                            "error", "gdrive-preset-io-failed")
+                    return
+                }
+                var ioResult = response.result || ({})
+                if (ioMethod === "export_presets") {
+                    root.spPlugin.showToast("预设已导出到：" + String(ioResult.path || ""),
+                                            "success", "gdrive-preset-export-done")
+                } else if (ioMethod === "import_presets") {
+                    root.mergeImportedPresets(ioResult)
+                }
+                return
+            }
             if (requestId === root.sizeRequestId) {
                 var sizedFolderId = root.sizeFolderId
                 root.sizeRequestId = ""
@@ -1605,10 +1788,30 @@ PluginWorkspacePage {
         }
 
         function onDirectorySelected(requestId, path, completed) {
+            if (requestId === root.presetExportPickerId) {
+                root.presetExportPickerId = ""
+                if (completed && path.length > 0) {
+                    root.startPresetIo("export_presets", {
+                        "directory": path,
+                        "groups": root.presetGroups,
+                        "presets": root.savedLinks
+                    })
+                }
+                return
+            }
             if (completed && path.length > 0) {
                 root.saveDirectory = path
                 root.spPlugin.set("saveDirectory", path)
             }
+        }
+
+        function onFilesSelected(requestId, paths, completed) {
+            if (requestId !== root.presetImportPickerId)
+                return
+            root.presetImportPickerId = ""
+            if (!completed || !paths || paths.length === 0)
+                return
+            root.startPresetIo("import_presets", {"path": String(paths[0])})
         }
 
         function onDownloadStarted(requestId, response) {
@@ -2197,7 +2400,11 @@ PluginWorkspacePage {
                 onCreateGroupRequested: function(name) { root.createPresetGroup(name) }
                 onRenameGroupRequested: function(oldName, newName) { root.renamePresetGroup(oldName, newName) }
                 onDeleteGroupRequested: function(name) { root.deletePresetGroup(name) }
+                onGroupOrderRequested: function(name, direction) { root.reorderPresetGroup(name, direction) }
                 onMovePresetToGroupRequested: function(id, targetGroup) { root.movePresetToGroup(id, targetGroup) }
+                onMovePresetIdsToGroupRequested: function(ids, targetGroup) { root.movePresetsToGroup(ids, targetGroup) }
+                onImportPresetsRequested: root.requestPresetImport()
+                onExportPresetsRequested: root.requestPresetExport()
             }
 
             // 页面 3：下载队列
@@ -2206,9 +2413,7 @@ PluginWorkspacePage {
                 anchors.fill: parent
                 visible: root.activeTab === "queue"
                 tasks: root.queueTasks
-                maxConcurrent: root.maxConcurrentDownloads
                 globalPaused: root.globalPaused
-                onOpenSettingsRequested: root.activeTab = "settings"
                 onPauseAllRequested: root.pauseAllTasks()
                 onResumeAllRequested: root.resumeAllTasks()
                 onRetryAllRequested: root.retryAllFailedTasks()
@@ -2248,11 +2453,37 @@ PluginWorkspacePage {
         } // end contentArea
     }
 
-    footerActions: AppButton {
-        text: "开始下载"
-        primary: true
-        visible: root.activeTab === "list"
-        enabled: root.requestId.length === 0 && root.driveRows.length > 0
-        onClicked: root.downloadSelected()
+    footerActions: Row {
+        spacing: PluginTheme.dp(6)
+
+        Text {
+            visible: root.activeTab === "queue"
+            height: PluginTheme.controlHeight
+            verticalAlignment: Text.AlignVCenter
+            text: "并发上限"
+            color: PluginTheme.text
+            font.family: PluginTheme.fontFamily
+            font.pixelSize: PluginTheme.smallFontSize
+        }
+
+        AppSpinBox {
+            id: queueConcurrencySpin
+            visible: root.activeTab === "queue"
+            width: PluginTheme.dp(112)
+            height: PluginTheme.controlHeight
+            from: 1
+            to: 20
+            value: root.maxConcurrentDownloads
+            suffixText: "个"
+            onValueModified: root.setMaxConcurrent(value)
+        }
+
+        AppButton {
+            text: "开始下载"
+            primary: true
+            visible: root.activeTab === "list"
+            enabled: root.requestId.length === 0 && root.driveRows.length > 0
+            onClicked: root.downloadSelected()
+        }
     }
 }

@@ -15,8 +15,24 @@ Item {
     property string editingId: "" // 空字符串表示新建
     property bool groupEditorVisible: false
     property string editingGroupName: "" // 空字符串表示新建文件夹
+    property var selectedPresetIds: []
+    property int selectionAnchorRow: -1
     property var contextPreset: null
     property string contextGroup: ""
+    onPresetsChanged: {
+        var existing = (presets || []).map(function(item) { return String(item.id || "") })
+        selectedPresetIds = selectedPresetIds.filter(function(id) { return existing.indexOf(id) >= 0 })
+    }
+    onGroupsChanged: {
+        var known = groups || []
+        var next = Object.create(null)
+        for (var i = 0; i < known.length; i++) {
+            var name = String(known[i] || "")
+            if (name && expandedGroups[name] === true)
+                next[name] = true
+        }
+        expandedGroups = next
+    }
 
     signal savePresetRequested(string id, string name, string url, string group)
     signal deletePresetRequested(string id)
@@ -26,7 +42,11 @@ Item {
     signal createGroupRequested(string name)
     signal renameGroupRequested(string oldName, string newName)
     signal deleteGroupRequested(string name)
+    signal groupOrderRequested(string name, string direction)
     signal movePresetToGroupRequested(string id, string targetGroup)
+    signal movePresetIdsToGroupRequested(var ids, string targetGroup)
+    signal importPresetsRequested()
+    signal exportPresetsRequested()
 
     readonly property var folderSelectModel: {
         var arr = ["根目录（不放文件夹）"]
@@ -67,7 +87,7 @@ Item {
             var folderMatched = q && folderName.toLowerCase().indexOf(q) >= 0
             if (q && !folderMatched && children.length === 0)
                 continue
-            var isExpanded = q ? true : (panel.expandedGroups[folderName] !== false)
+            var isExpanded = q ? true : panel.expandedGroups[folderName] === true
             rows.push({
                 "kind": "folder",
                 "name": folderName,
@@ -114,10 +134,44 @@ Item {
     }
 
     function toggleFolder(folderName) {
-        var next = Object.assign({}, panel.expandedGroups)
-        var cur = (next[folderName] !== false)
+        var next = Object.assign(Object.create(null), panel.expandedGroups)
+        var cur = next[folderName] === true
         next[folderName] = !cur
         panel.expandedGroups = next
+    }
+
+    function selectPreset(id, row, modifiers) {
+        var selected = panel.selectedPresetIds.slice()
+        var multi = (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+        if ((modifiers & Qt.ShiftModifier) !== 0 && panel.selectionAnchorRow >= 0) {
+            var first = Math.min(panel.selectionAnchorRow, row)
+            var last = Math.max(panel.selectionAnchorRow, row)
+            selected = []
+            for (var i = first; i <= last; i++) {
+                var data = panel.displayRows[i]
+                if (data && data.kind === "preset" && data.preset)
+                    selected.push(String(data.preset.id || ""))
+            }
+        } else if (multi) {
+            var index = selected.indexOf(id)
+            if (index >= 0)
+                selected.splice(index, 1)
+            else
+                selected.push(id)
+            panel.selectionAnchorRow = row
+        } else {
+            selected = [id]
+            panel.selectionAnchorRow = row
+        }
+        panel.selectedPresetIds = selected
+    }
+
+    function moveSelectedToGroup(targetGroup) {
+        if (panel.selectedPresetIds.length === 0)
+            return
+        panel.movePresetIdsToGroupRequested(panel.selectedPresetIds.slice(), targetGroup)
+        panel.selectedPresetIds = []
+        panel.selectionAnchorRow = -1
     }
 
     function folderIndexOf(groupName) {
@@ -178,6 +232,10 @@ Item {
         var actions = [
             {"text": "在此文件夹新建预设", "action": "add-in-folder"},
             {"separator": true},
+            {"text": "置顶文件夹", "action": "pin-group"},
+            {"text": "文件夹上移", "action": "move-group-up"},
+            {"text": "文件夹下移", "action": "move-group-down"},
+            {"separator": true},
             {"text": "重命名文件夹", "action": "rename-group"},
             {"text": "删除文件夹（预设移至根目录）", "action": "delete-group"}
         ]
@@ -237,7 +295,8 @@ Item {
             spacing: PluginTheme.dp(6)
 
             Text {
-                width: Math.max(0, parent.width - newGroupBtn.width - addBtn.width - parent.spacing * 2)
+                width: Math.max(0, parent.width - newGroupBtn.width - addBtn.width
+                                - importBtn.width - exportBtn.width - parent.spacing * 4)
                 height: PluginTheme.controlHeight
                 verticalAlignment: Text.AlignVCenter
                 text: "常用链接预设（" + (panel.presets ? panel.presets.length : 0) + "）"
@@ -250,154 +309,76 @@ Item {
 
             AppButton {
                 id: newGroupBtn
-                text: "+ 新建文件夹"
+                text: "文件夹+"
                 onClicked: panel.openNewGroupEditor()
             }
 
             AppButton {
                 id: addBtn
-                text: "+ 新建预设"
+                text: "预设+"
                 onClicked: panel.openNewEditor("", "", "")
             }
+
+            AppButton {
+                id: importBtn
+                text: "导入"
+                onClicked: panel.importPresetsRequested()
+            }
+
+            AppButton {
+                id: exportBtn
+                text: "导出"
+                enabled: panel.presets && panel.presets.length > 0
+                onClicked: panel.exportPresetsRequested()
+            }
         }
 
-        // 新建 / 重命名文件夹表单
-        AppGroupBox {
+        Row {
             width: parent.width
-            visible: panel.groupEditorVisible
-            height: visible ? implicitHeight : 0
+            visible: panel.selectedPresetIds.length > 0
+            height: visible ? PluginTheme.controlHeight : 0
+            spacing: PluginTheme.dp(6)
 
-            Column {
-                width: parent.width
-                spacing: PluginTheme.dp(6)
+            Text {
+                width: PluginTheme.dp(58)
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: "已选 " + panel.selectedPresetIds.length
+                color: PluginTheme.text
+                font.family: PluginTheme.fontFamily
+                font.pixelSize: PluginTheme.smallFontSize
+            }
 
-                Text {
-                    text: panel.editingGroupName.length > 0
-                          ? ("重命名文件夹：" + panel.editingGroupName)
-                          : "新建分组文件夹"
-                    color: PluginTheme.text
-                    font.family: PluginTheme.fontFamily
-                    font.pixelSize: PluginTheme.smallFontSize
-                    font.bold: true
+            AppSelect {
+                id: selectedGroupSelect
+                width: Math.max(PluginTheme.dp(100), parent.width - moveSelectedBtn.width
+                                - clearSelectionBtn.width - PluginTheme.dp(70) - parent.spacing * 3)
+                height: parent.height
+                model: panel.folderSelectModel
+            }
+
+            AppButton {
+                id: moveSelectedBtn
+                text: "移动"
+                onClicked: {
+                    var groups = panel.groups || []
+                    var index = selectedGroupSelect.currentIndex
+                    var target = index > 0 && index - 1 < groups.length
+                            ? String(groups[index - 1]) : ""
+                    panel.moveSelectedToGroup(target)
                 }
+            }
 
-                AppFormRow {
-                    width: parent.width
-                    label: "名称"
-                    AppTextField {
-                        id: groupNameInput
-                        anchors.fill: parent
-                        placeholderText: text.length === 0 ? "输入文件夹名称（如：工作资料、影视资源）" : ""
-                    }
-                }
-
-                Row {
-                    width: parent.width
-                    spacing: PluginTheme.dp(6)
-
-                    AppButton {
-                        text: "保存"
-                        primary: true
-                        onClicked: {
-                            var val = String(groupNameInput.text || "").trim()
-                            if (!val)
-                                return
-                            if (panel.editingGroupName.length > 0) {
-                                panel.renameGroupRequested(panel.editingGroupName, val)
-                            } else {
-                                panel.createGroupRequested(val)
-                            }
-                            panel.groupEditorVisible = false
-                        }
-                    }
-
-                    AppButton {
-                        text: "取消"
-                        onClicked: panel.groupEditorVisible = false
-                    }
+            AppButton {
+                id: clearSelectionBtn
+                text: "清除"
+                onClicked: {
+                    panel.selectedPresetIds = []
+                    panel.selectionAnchorRow = -1
                 }
             }
         }
 
-        // 新建 / 重命名 / 编辑预设表单
-        AppGroupBox {
-            width: parent.width
-            visible: panel.editorVisible
-            height: visible ? implicitHeight : 0
-
-            Column {
-                width: parent.width
-                spacing: PluginTheme.dp(6)
-
-                Text {
-                    text: panel.editingId.length > 0 ? "重命名 / 编辑预设" : "新建常用链接预设"
-                    color: PluginTheme.text
-                    font.family: PluginTheme.fontFamily
-                    font.pixelSize: PluginTheme.smallFontSize
-                    font.bold: true
-                }
-
-                AppFormRow {
-                    width: parent.width
-                    label: "名称"
-                    AppTextField {
-                        id: nameInput
-                        anchors.fill: parent
-                        placeholderText: text.length === 0 ? "输入便于识别的名称（如：项目资料包）" : ""
-                    }
-                }
-
-                AppFormRow {
-                    width: parent.width
-                    label: "链接"
-                    AppTextField {
-                        id: urlInput
-                        anchors.fill: parent
-                        placeholderText: text.length === 0 ? "粘贴谷歌网盘文件或文件夹分享链接" : ""
-                    }
-                }
-
-                AppFormRow {
-                    width: parent.width
-                    label: "文件夹"
-                    AppSelect {
-                        id: groupSelect
-                        anchors.fill: parent
-                        model: panel.folderSelectModel
-                    }
-                }
-
-                Row {
-                    width: parent.width
-                    spacing: PluginTheme.dp(6)
-
-                    AppButton {
-                        text: "保存"
-                        primary: true
-                        onClicked: {
-                            var n = String(nameInput.text || "").trim()
-                            var u = String(urlInput.text || "").trim()
-                            if (!u)
-                                return
-                            if (!n)
-                                n = "未命名链接"
-                            var gs = panel.groups || []
-                            var gIdx = groupSelect.currentIndex
-                            var grp = (gIdx > 0 && (gIdx - 1) < gs.length) ? String(gs[gIdx - 1]) : ""
-                            panel.savePresetRequested(panel.editingId, n, u, grp)
-                            panel.editorVisible = false
-                        }
-                    }
-
-                    AppButton {
-                        text: "取消"
-                        onClicked: panel.editorVisible = false
-                    }
-                }
-            }
-        }
-
-        // 搜索过滤框
         AppTextField {
             id: searchField
             width: parent.width
@@ -405,6 +386,16 @@ Item {
             height: visible ? PluginTheme.controlHeight : 0
             placeholderText: text.length === 0 ? "搜索预设名称、链接或文件夹…" : ""
             onTextChanged: panel.searchQuery = text
+        }
+
+        Text {
+            width: parent.width
+            height: PluginTheme.smallFontSize + PluginTheme.dp(4)
+            text: "单击单选，Ctrl/Shift 多选；拖动预设到文件夹可移动"
+            color: PluginTheme.mutedText
+            font.family: PluginTheme.fontFamily
+            font.pixelSize: PluginTheme.smallFontSize
+            elide: Text.ElideRight
         }
 
         // 预设文件夹 + 链接列表（占满剩余全部高度）
@@ -435,7 +426,7 @@ Item {
                 visible: panel.displayRows.length === 0
                 text: ((panel.presets && panel.presets.length > 0) || (panel.groups && panel.groups.length > 0))
                       ? "没有匹配的预设或文件夹"
-                      : "暂无预设，可点击“+ 新建文件夹”或“+ 新建预设”，也可右键此处新建"
+                      : "暂无预设，可点击“文件夹+”或“预设+”，也可右键此处新建"
                 color: PluginTheme.mutedText
                 font.family: PluginTheme.fontFamily
                 font.pixelSize: PluginTheme.smallFontSize
@@ -482,16 +473,59 @@ Item {
                     required property int index
                     readonly property bool isFolder: Boolean(modelData && modelData.kind === "folder")
                     readonly property bool isIndented: Boolean(modelData && modelData.indented)
+                    readonly property string presetId: modelData && modelData.preset
+                            ? String(modelData.preset.id || "") : ""
+                    property bool dragging: false
+                    property bool dropHover: false
+                    readonly property bool isSelected: presetId.length > 0
+                            && panel.selectedPresetIds.indexOf(presetId) >= 0
                     width: ListView.view ? ListView.view.width : 0
                     height: (isFolder ? folderRowContent.implicitHeight : presetRowContent.implicitHeight) + PluginTheme.dp(8)
                     radius: PluginTheme.dp(4)
-                    color: rowMouse.containsMouse ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : "transparent"
+                    color: isSelected
+                           ? Qt.rgba(PluginTheme.primary.r, PluginTheme.primary.g,
+                                     PluginTheme.primary.b, 0.24)
+                           : (dropHover ? Qt.rgba(PluginTheme.primary.r, PluginTheme.primary.g,
+                                                 PluginTheme.primary.b, 0.18)
+                                        : (rowMouse.containsMouse
+                                           ? Qt.rgba(0.5, 0.5, 0.5, 0.12) : "transparent"))
+                    opacity: dragging ? 0.65 : 1
+
+                    Drag.active: rowMouse.dragging
+                    Drag.keys: ["gdrive-preset"]
+                    Drag.mimeData: ({"text/plain": rowItem.presetId})
+                    Drag.hotSpot.x: width / 2
+                    Drag.hotSpot.y: height / 2
 
                     MouseArea {
                         id: rowMouse
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        property point pressPosition: Qt.point(0, 0)
+                        property bool dragging: false
+                        onPressed: function(mouse) {
+                            pressPosition = Qt.point(mouse.x, mouse.y)
+                            dragging = false
+                        }
+                        onPositionChanged: function(mouse) {
+                            if (pressed && !rowItem.isFolder && !dragging
+                                    && Math.abs(mouse.x - pressPosition.x)
+                                       + Math.abs(mouse.y - pressPosition.y) >= PluginTheme.dp(10)) {
+                                dragging = true
+                                rowItem.dragging = true
+                            }
+                        }
+                        onReleased: {
+                            Qt.callLater(function() {
+                                rowMouse.dragging = false
+                                rowItem.dragging = false
+                            })
+                        }
+                        onCanceled: {
+                            dragging = false
+                            rowItem.dragging = false
+                        }
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
                                 if (rowItem.isFolder)
@@ -500,6 +534,8 @@ Item {
                                     panel.openPresetMenu(rowItem.modelData.preset, rowItem, mouse.x, mouse.y)
                             } else if (mouse.button === Qt.LeftButton && rowItem.isFolder) {
                                 panel.toggleFolder(String(rowItem.modelData.name || ""))
+                            } else if (mouse.button === Qt.LeftButton && rowItem.presetId.length > 0) {
+                                panel.selectPreset(rowItem.presetId, rowItem.index, mouse.modifiers)
                             }
                         }
                         onDoubleClicked: function(mouse) {
@@ -507,6 +543,26 @@ Item {
                                     && rowItem.modelData && rowItem.modelData.preset) {
                                 panel.usePresetRequested(String(rowItem.modelData.preset.url || ""), true)
                             }
+                        }
+                    }
+
+                    DropArea {
+                        anchors.fill: parent
+                        enabled: rowItem.isFolder
+                        keys: ["gdrive-preset"]
+                        onEntered: rowItem.dropHover = true
+                        onExited: rowItem.dropHover = false
+                        onDropped: function(drop) {
+                            rowItem.dropHover = false
+                            var sourceId = String(drop.getDataAsString("text/plain") || "")
+                            if (!sourceId)
+                                return
+                            var ids = panel.selectedPresetIds.indexOf(sourceId) >= 0
+                                    ? panel.selectedPresetIds.slice() : [sourceId]
+                            panel.movePresetIdsToGroupRequested(ids, String(rowItem.modelData.name || ""))
+                            panel.selectedPresetIds = []
+                            panel.selectionAnchorRow = -1
+                            drop.acceptProposedAction()
                         }
                     }
 
@@ -666,6 +722,159 @@ Item {
         }
     }
 
+    Rectangle {
+        id: editorOverlay
+        anchors.fill: parent
+        visible: panel.editorVisible || panel.groupEditorVisible
+        color: Qt.rgba(0, 0, 0, 0.46)
+        z: 20
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onClicked: function(mouse) { mouse.accepted = true }
+        }
+
+        Rectangle {
+            id: editorCard
+            width: Math.min(parent.width - PluginTheme.dp(32), PluginTheme.dp(520))
+            height: Math.min(parent.height - PluginTheme.dp(24),
+                             editorContent.implicitHeight + PluginTheme.dp(32))
+            anchors.centerIn: parent
+            color: PluginTheme.surface
+            border.color: PluginTheme.border
+            border.width: 1
+            radius: PluginTheme.dp(14)
+
+            Column {
+                id: editorContent
+                anchors.fill: parent
+                anchors.margins: PluginTheme.dp(16)
+                spacing: PluginTheme.dp(10)
+
+                Text {
+                    width: parent.width
+                    text: panel.groupEditorVisible
+                          ? (panel.editingGroupName.length > 0
+                             ? "重命名文件夹" : "新建分组文件夹")
+                          : (panel.editingId.length > 0
+                             ? "重命名 / 编辑预设" : "新建常用链接预设")
+                    color: PluginTheme.text
+                    font.family: PluginTheme.fontFamily
+                    font.pixelSize: PluginTheme.controlFontSize
+                    font.bold: true
+                }
+
+                Text {
+                    visible: panel.groupEditorVisible
+                    text: "名称"
+                    color: PluginTheme.mutedText
+                    font.family: PluginTheme.fontFamily
+                    font.pixelSize: PluginTheme.smallFontSize
+                }
+
+                AppTextField {
+                    id: groupNameInput
+                    width: parent.width
+                    visible: panel.groupEditorVisible
+                    height: visible ? PluginTheme.controlHeight : 0
+                    placeholderText: text.length === 0 ? "输入文件夹名称" : ""
+                }
+
+                Text {
+                    visible: panel.editorVisible
+                    text: "名称"
+                    color: PluginTheme.mutedText
+                    font.family: PluginTheme.fontFamily
+                    font.pixelSize: PluginTheme.smallFontSize
+                }
+
+                AppTextField {
+                    id: nameInput
+                    width: parent.width
+                    visible: panel.editorVisible
+                    height: visible ? PluginTheme.controlHeight : 0
+                    placeholderText: text.length === 0 ? "输入便于识别的名称" : ""
+                }
+
+                Text {
+                    visible: panel.editorVisible
+                    text: "网盘链接"
+                    color: PluginTheme.mutedText
+                    font.family: PluginTheme.fontFamily
+                    font.pixelSize: PluginTheme.smallFontSize
+                }
+
+                AppTextField {
+                    id: urlInput
+                    width: parent.width
+                    visible: panel.editorVisible
+                    height: visible ? PluginTheme.controlHeight : 0
+                    placeholderText: text.length === 0 ? "粘贴谷歌网盘文件或文件夹分享链接" : ""
+                }
+
+                Text {
+                    visible: panel.editorVisible
+                    text: "分组文件夹"
+                    color: PluginTheme.mutedText
+                    font.family: PluginTheme.fontFamily
+                    font.pixelSize: PluginTheme.smallFontSize
+                }
+
+                AppSelect {
+                    id: groupSelect
+                    width: parent.width
+                    visible: panel.editorVisible
+                    height: visible ? PluginTheme.controlHeight : 0
+                    model: panel.folderSelectModel
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: PluginTheme.dp(8)
+
+                    AppButton {
+                        text: "保存"
+                        primary: true
+                        onClicked: {
+                            if (panel.groupEditorVisible) {
+                                var val = String(groupNameInput.text || "").trim()
+                                if (!val)
+                                    return
+                                if (panel.editingGroupName.length > 0)
+                                    panel.renameGroupRequested(panel.editingGroupName, val)
+                                else
+                                    panel.createGroupRequested(val)
+                                panel.groupEditorVisible = false
+                                return
+                            }
+                            var n = String(nameInput.text || "").trim()
+                            var u = String(urlInput.text || "").trim()
+                            if (!u)
+                                return
+                            if (!n)
+                                n = "未命名链接"
+                            var gs = panel.groups || []
+                            var index = groupSelect.currentIndex
+                            var grp = index > 0 && index - 1 < gs.length
+                                    ? String(gs[index - 1]) : ""
+                            panel.savePresetRequested(panel.editingId, n, u, grp)
+                            panel.editorVisible = false
+                        }
+                    }
+
+                    AppButton {
+                        text: "取消"
+                        onClicked: {
+                            panel.editorVisible = false
+                            panel.groupEditorVisible = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     AppContextMenu {
         id: presetMenu
         onActionTriggered: function(action) {
@@ -715,6 +924,12 @@ Item {
                 panel.openRenameGroupEditor(grp)
             } else if (action === "delete-group") {
                 panel.deleteGroupRequested(grp)
+            } else if (action === "pin-group") {
+                panel.groupOrderRequested(grp, "top")
+            } else if (action === "move-group-up") {
+                panel.groupOrderRequested(grp, "up")
+            } else if (action === "move-group-down") {
+                panel.groupOrderRequested(grp, "down")
             }
         }
     }

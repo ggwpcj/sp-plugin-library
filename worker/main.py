@@ -684,3 +684,111 @@ def list_folder_tree(context: Any, params: dict[str, Any]) -> dict[str, Any]:
         "totalSize": total_bytes,
         "truncated": budget.remaining <= 0 or incomplete,
     }
+
+
+def export_presets(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    context.check_cancelled()
+    directory = Path(str(params.get("directory") or "")).expanduser().resolve()
+    if not directory.is_dir():
+        raise ValueError("导出位置不是有效文件夹")
+
+    groups = params.get("groups")
+    presets = params.get("presets")
+    if not isinstance(groups, list) or not isinstance(presets, list):
+        raise ValueError("预设数据格式无效")
+    if len(groups) > 10000 or len(presets) > 10000:
+        raise ValueError("预设数量超过导出上限")
+
+    def updated_at(item: dict[str, Any]) -> int:
+        try:
+            return int(item.get("updatedAt") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
+    data = {
+        "format": "gdrive-downloader-presets",
+        "schemaVersion": 1,
+        "exportedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "groups": [str(group)[:512] for group in groups if isinstance(group, str)],
+        "presets": [
+            {
+                "id": str(item.get("id") or "")[:256],
+                "name": str(item.get("name") or "未命名链接")[:512],
+                "url": str(item.get("url") or "")[:4096],
+                "group": str(item.get("group") or "")[:512],
+                "updatedAt": updated_at(item),
+            }
+            for item in presets
+            if isinstance(item, dict) and isinstance(item.get("url"), str) and item["url"]
+        ],
+    }
+    content = json.dumps(data, ensure_ascii=False, indent=2)
+    if len(content.encode("utf-8")) > 10 * 1024 * 1024:
+        raise ValueError("预设文件超过 10 MiB 导出限制")
+
+    timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = f"gdrive-presets-{timestamp}"
+    for suffix in range(1000):
+        name = f"{base}.json" if suffix == 0 else f"{base}-{suffix}.json"
+        target = directory / name
+        try:
+            with target.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(content)
+                output.write("\n")
+            return {"path": str(target), "count": len(data["presets"])}
+        except FileExistsError:
+            continue
+    raise RuntimeError("无法为预设导出文件分配唯一名称")
+
+
+def import_presets(context: Any, params: dict[str, Any]) -> dict[str, Any]:
+    context.check_cancelled()
+    source = Path(str(params.get("path") or "")).expanduser().resolve()
+    if not source.is_file():
+        raise ValueError("请选择有效的预设 JSON 文件")
+    if source.stat().st_size > 10 * 1024 * 1024:
+        raise ValueError("预设文件超过 10 MiB 导入限制")
+
+    try:
+        with source.open("r", encoding="utf-8-sig") as file:
+            data = json.load(file)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"读取预设文件失败：{error}") from error
+    context.check_cancelled()
+    if not isinstance(data, dict) or data.get("format") != "gdrive-downloader-presets":
+        raise ValueError("文件不是谷歌网盘下载插件导出的预设文件")
+    if data.get("schemaVersion") != 1:
+        raise ValueError("不支持此预设文件版本")
+
+    groups = data.get("groups")
+    presets = data.get("presets")
+    if not isinstance(groups, list) or not isinstance(presets, list):
+        raise ValueError("预设文件缺少有效的文件夹或预设列表")
+    if len(groups) > 10000 or len(presets) > 10000:
+        raise ValueError("预设文件中的条目数量超过限制")
+
+    clean_groups = []
+    for group in groups:
+        context.check_cancelled()
+        if isinstance(group, str):
+            name = group.strip()[:512]
+            if name and name not in ("全部", "默认分组") and name not in clean_groups:
+                clean_groups.append(name)
+
+    clean_presets = []
+    for item in presets:
+        context.check_cancelled()
+        if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+            continue
+        url = item["url"].strip()
+        if not url or len(url) > 4096:
+            continue
+        name = item.get("name")
+        group = item.get("group")
+        clean_presets.append({
+            "id": str(item.get("id") or "")[:256],
+            "name": name.strip()[:512] if isinstance(name, str) and name.strip() else "未命名链接",
+            "url": url,
+            "group": group.strip()[:512] if isinstance(group, str) else "",
+        })
+    return {"groups": clean_groups, "presets": clean_presets}
