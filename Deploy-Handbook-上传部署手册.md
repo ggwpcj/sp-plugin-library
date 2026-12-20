@@ -258,13 +258,19 @@ SP 校验：线上 lists.yaml 的 sha256 == 实际下载的 pkg 文件哈希
 
 ---
 
-## 二、前置条件
+## 二、前置条件（当前环境实测路径）
 
-1. Python 3.10+，`python` 可用。
+1. Python 3.10+，`python` 可用（且已安装 `PyYAML`）。
 2. 7-Zip：`C:\Program Files\7-Zip\7z.exe`。
-3. Token：`E:\yuanma\gugechajian-0905\GITHUB_TOKEN.txt`（敏感，仅临时 remote/API 用，推后立即还原；绝不写入任何文件/提交/包/聊天）。
-4. 源码仓库：`E:\yuanma\gugechajian-0905\谷歌网盘下载\` = `origin https://github.com/ggwpcj/sp-plugin-library.git`。
-5. 商城 PR fork：`C:\SPdrive-buildw\pluginfork`（分支 `update-gdrive-v1.x`，对应 PR #4）。**注意：pluginfork 是插件专用的编译/发布工作区（产物统一存放于 `C:\SPdrive-buildw\`），若已被清理则发布前需重新 clone fork**：`git -C C:\SPdrive-buildw clone https://github.com/ggwpcj/plugins.git pluginfork`（origin 指向 fork `ggwpcj/plugins`，勿指向上游 `spworker2026/plugins`，见铁律 F-09）。
+3. `qmllint`：Qt `qmllint` 在 `PATH` 中可用（用于 QML 静态检查）。
+4. Token：`d:\gugechajian-0905\GITHUB_TOKEN.txt`（敏感，仅临时 remote/API 用，推后立即还原；绝不写入任何文件/提交/包/聊天）。
+5. 源码仓库：`d:\gugechajian-0905\谷歌网盘下载\` = `origin https://github.com/ggwpcj/sp-plugin-library.git`。
+6. **发布前一键校验脚本**：`d:\gugechajian-0905\scripts\verify_release.py`（自动校验 `py_compile`、`qmllint`、`lists.yaml` YAML 语法、三处版本号一致及 `CHECKSUMS.yaml` 全量 SHA-256）。
+7. **一键创建 Release 并上传脚本**：`d:\gugechajian-0905\scripts\publish_release.ps1`。
+8. **Windows 代理与 TLS 注意事项（关键）**：
+   - `git` 推送需带 `-c safe.directory='*' -c http.sslBackend=openssl`（避免 `dubious ownership` 与 Schannel `CRYPT_E_REVOCATION_OFFLINE`）。
+   - GitHub API / Release 上传与远程校验使用 `curl.exe --ssl-no-revoke -x "http://127.0.0.1:1081"`（避免 PowerShell `Invoke-RestMethod` 连不上或吊销检查失败）。
+9. 商城 PR fork：`C:\SPdrive-buildw\pluginfork`（分支 `update-gdrive-v1.x`，对应 PR #4，若需要同步上游清单时使用）。
 
 ---
 
@@ -273,17 +279,13 @@ SP 校验：线上 lists.yaml 的 sha256 == 实际下载的 pkg 文件哈希
 ### 步骤 1：确认开发阶段已验收（哥哥）
 回到《开发操作手册》勾完「四、验收清单」全项；源码已 commit。**未验收不发版。**
 
-### 步骤 2：生成/核对源码校验（若代码改动）
+### 步骤 2：一键本地验收与核对源码校验（必跑）
 ```powershell
-python -m py_compile "E:\yuanma\gugechajian-0905\谷歌网盘下载\worker\main.py"
-python -m py_compile "E:\yuanma\gugechajian-0905\谷歌网盘下载\worker\gdrive.py"
-python "C:\SPdrive-buildw\qmlcheck2.py" "E:\yuanma\gugechajian-0905\谷歌网盘下载\ui\main.qml"
-python -c "import hashlib, os; base=r'E:\yuanma\gugechajian-0905\谷歌网盘下载';
-for f in ['METADATA.yaml','ui/main.qml','worker/main.py','worker/gdrive.py']:
-    h=hashlib.file_digest(open(os.path.join(base, f.replace('/','\\')),'rb'),'sha256').hexdigest().upper(); print(f, h)"
+python "d:\gugechajian-0905\scripts\verify_release.py"
 ```
-- 已改文件更新 `CHECKSUMS.yaml`；未改保留原哈希。
-- **注意**：源码目录内的 `cache/` 是运行数据，可能含用户访问过的目录信息。保留 `.gitignore` 和 `.sp-package-ignore`，提交前确认 Git 未跟踪 `cache/`，打包后确认归档不含 `cache/`；临时脚本和凭据同样不得入包。
+若修改了源码文件，先更新 `CHECKSUMS.yaml` 对应文件的大写 SHA-256，再重跑 `verify_release.py` 直到输出 `[ALL CHECKS PASSED]`。
+- **注意**：`lists.yaml` 的 `introduction:` **必须用双引号包裹**，且内部不要出现未转义的英文冒号加空格（`: `），否则 `yaml.safe_load` 会直接报 `ScannerError` 导致 SP 回退官方旧版（`1.2`）。
+- **注意**：源码目录内的 `cache/` 是运行数据，保留 `.gitignore` 和 `.sp-package-ignore`，打包后确认归档不含 `cache/`；辅助脚本放 `d:\gugechajian-0905\scripts\`，不要放进 `谷歌网盘下载\`。
 
 ### 步骤 3：确认 lists.yaml 为待发布版本内容
 编辑 `E:\yuanma\gugechajian-0905\谷歌网盘下载\lists.yaml`：
@@ -313,45 +315,39 @@ python "E:\yuanma\gugechajian-0905\sp-plugin-packager\package_plugin.py" `
 - verification 应含 `manifest, plugin-api-capabilities, python-syntax, archive-round-trip, all-file-hashes`（新打包器）。
 - **新打包器（2026-09 维护者更新后）必查**：打包前确认 `METADATA.yaml` 含 `最低SP版本`（API1→`3.0-beta-1`、API2→`3.0-beta-2`、API3→`3.0-beta-3`，且 API1 不得填晚于 `3.0-beta-1` 的值）；所有 `spPlugin.*` 与 QML 组件必须在 API 合约已登记能力内，否则打包直接失败 `Missing manifest field`/`unregistered spPlugin capability`。`source_files` 以 `package-report.json` 为准；逐项核对包内没有 `cache/`、凭据、临时测试文件或下载产物（`cache/folders.sqlite3` 曾混入 v1.5-r1，由 `.sp-package-ignore` 排除）。`--release-url` 必须是固定版本 HTTPS 目录、不带 latest/凭据/查询参数。
 
-### 步骤 5：上传/替换 GitHub Release asset
-```powershell
-$token = (Get-Content -LiteralPath "E:\yuanma\gugechajian-0905\GITHUB_TOKEN.txt" -Raw).Trim()
-$headers = @{ Authorization = "token $token"; Accept = "application/vnd.github+json" }
-# 沿用版本 → 先删旧 asset
-Invoke-RestMethod -Method Delete -Uri "https://api.github.com/repos/ggwpcj/sp-plugin-library/releases/assets/<旧ASSET_ID>" -Headers $headers
-# 上传新包
-$uploadUrl = "https://uploads.github.com/repos/ggwpcj/sp-plugin-library/releases/<RELEASE_ID>/assets?name=sp-gdrive-downloader-v1.5.pkg"
-$data = [System.IO.File]::ReadAllBytes("E:\yuanma\gugechajian-0905\谷歌网盘下载\..\release-vX.Y-rZ\sp-gdrive-downloader-v1.5.pkg")
-$resp = Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -ContentType "application/octet-stream" -Body $data
-# 记录 $resp.id（新 asset id）
-```
-> 新版本首次发布：用 `Invoke-RestMethod -Method Post` 创建 Release（tag_name=name=vX.Y），再上传 asset。
+### 步骤 5 & 6：创建 Release、上传 `.pkg` 并远程验证哈希（一键脚本）
+> 注意：本机 PowerShell `Invoke-RestMethod` / `Invoke-WebRequest` 常因代理或吊销检查失败，统一使用 `curl.exe --ssl-no-revoke -x "http://127.0.0.1:1081"`（已封装进 `publish_release.ps1`）。
 
-### 步骤 6：远程下载验证哈希（必做，HASH_MATCH）
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/ggwpcj/sp-plugin-library/releases/download/vX.Y/sp-gdrive-downloader-v1.5.pkg" -OutFile "C:\SPdrive-buildw\remote-v1.5.pkg"
-$remote = (Get-FileHash -LiteralPath "C:\SPdrive-buildw\remote-v1.5.pkg" -Algorithm SHA256).Hash
-$local  = (Get-FileHash -LiteralPath "<打包输出目录>\sp-gdrive-downloader-v1.5.pkg" -Algorithm SHA256).Hash
-# 要求: $remote -eq $local -eq 步骤4 的 sha256
+# 新版本首次发布（自动跑 verify_release.py → 创建 Release → 上传 .pkg → 下载校验 HASH_MATCH=True）
+powershell -ExecutionPolicy Bypass -File "d:\gugechajian-0905\scripts\publish_release.ps1" `
+  -Version "X.Y" `
+  -PkgPath "C:\SPdrive-buildw\pkg-vX.Y-r1\sp-gdrive-downloader-vX.Y.pkg" `
+  -ReleaseNotes "vX.Y: <本次更新说明>"
 ```
+> 若沿用同版本覆盖：先用 `curl.exe --ssl-no-revoke -x "http://127.0.0.1:1081" -X DELETE "https://api.github.com/repos/ggwpcj/sp-plugin-library/releases/assets/<旧ASSET_ID>" -H "Authorization: token $token"` 删除旧 asset，再上传新包并下载校验 `HASH_MATCH`。
 
 ### 步骤 7：提交并推送源码（含 CHECKSUMS.yaml、lists.yaml 占位）
 ```powershell
-git -C "E:\yuanma\gugechajian-0905\谷歌网盘下载" add .
-git -C "E:\yuanma\gugechajian-0905\谷歌网盘下载" commit -m "<说明>"
+# 发布前先建备份分支
+git -C "d:\gugechajian-0905\谷歌网盘下载" -c safe.directory='*' branch backup/v<上版本>-pre-v<新版本>-<日期>
 
-$token = (Get-Content -LiteralPath "E:\yuanma\gugechajian-0905\GITHUB_TOKEN.txt" -Raw).Trim()
-git -C "E:\yuanma\gugechajian-0905\谷歌网盘下载" remote set-url origin "https://x-access-token:$token@github.com/ggwpcj/sp-plugin-library.git"
-git -C "E:\yuanma\gugechajian-0905\谷歌网盘下载" push origin main
-git -C "E:\yuanma\gugechajian-0905\谷歌网盘下载" remote set-url origin "https://github.com/ggwpcj/sp-plugin-library.git"
+git -C "d:\gugechajian-0905\谷歌网盘下载" -c safe.directory='*' add <修改的文件清单>
+git -C "d:\gugechajian-0905\谷歌网盘下载" -c safe.directory='*' commit -m "<说明>"
+
+$token = (Get-Content -LiteralPath "d:\gugechajian-0905\GITHUB_TOKEN.txt" -Raw).Trim()
+git -C "d:\gugechajian-0905\谷歌网盘下载" -c safe.directory='*' remote set-url origin "https://x-access-token:$token@github.com/ggwpcj/sp-plugin-library.git"
+git -C "d:\gugechajian-0905\谷歌网盘下载" -c safe.directory='*' -c http.sslBackend=openssl push origin main
+git -C "d:\gugechajian-0905\谷歌网盘下载" -c safe.directory='*' remote set-url origin "https://github.com/ggwpcj/sp-plugin-library.git"
 Write-Output "REMOTE_RESTORED"
 ```
+> 建议先执行步骤 7（push 源码到 `main`），再执行步骤 5 & 6（创建 Release 并上传 `.pkg`），这样 GitHub tag 会精确指向本次源码提交。
 
 ### 步骤 8：把验证哈希写进 lists.yaml 并推送（关键，漏掉 SP 检测不到）
-编辑 `lists.yaml` 的 `sha256:` 为步骤 6 的**小写**哈希（64 位），再次 git 提交推送 + 抓 raw 验证：
+编辑 `lists.yaml` 的 `sha256:` 为步骤 6 的**小写**哈希（64 位），用 `python -c "import yaml; yaml.safe_load(open('lists.yaml', encoding='utf-8'))"` 验证无语法错误后，再次 git 提交推送：
 ```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ggwpcj/sp-plugin-library/main/lists.yaml" -OutFile "C:\SPdrive-buildw\my-lists.yaml"
-# 确认 raw 内容：version=1.4 且 sha256=新哈希
+curl.exe -sSL --ssl-no-revoke -x "http://127.0.0.1:1081" "https://raw.githubusercontent.com/ggwpcj/sp-plugin-library/main/lists.yaml" | Select-Object -First 8
+# 确认 raw 内容：version='X.Y' 且 sha256=新哈希（GitHub Raw CDN 有最多 300 秒缓存，若未立即刷新请稍等后再抓）
 ```
 > 顺序注意：先步骤 4 打包 → 上传 → 验证 → **最后**填哈希。填完哈希后**不再重打包**（铁律 R-1）。
 
