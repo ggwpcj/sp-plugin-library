@@ -3,6 +3,6 @@
   api_version: 1
   minimum_sp_version: 3.0-beta-1
   package: https://github.com/ggwpcj/sp-plugin-library/releases/download/v1.20/sp-gdrive-downloader-v1.20.pkg
-  sha256: ""
+  sha256: c1e40c748ccfb5dbb57dd33f194db288d860df2cf50e4c7e84a69a1fb85332c5
   author: ggwpcj
   introduction: "谷歌网盘(Google Drive)文件下载插件：左侧 4 分类侧边栏（网盘列表 / 预设管理 / 下载队列 / 设置）；支持单文件与多层级文件夹树并行解析、目录内容缓存、勾选文件夹一键递归下载、open?id= 自动识别、直链 confirm 校验、统一下载队列、默认 3 并发自定义（1~20）、全局与单任务暂停/继续/重试/优先插队、真实三态进度条与百分比、常用链接预设与右键菜单；本次 v1.20 根治预设全选与批量移动/移除问题：新增 Ctrl+A 与右键全选/取消全选/全选文件夹内预设、修复多选拖拽仅移动单个与无法拖出文件夹的问题（新增跟随光标浮动拖拽代理与根目录拖放区）、修复多选右键移动/移至根目录/删除仅生效单个的问题，并支持在文件夹右键一键全部移出到根目录。适用 Windows/Linux/Mac。"
